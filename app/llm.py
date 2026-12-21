@@ -1,44 +1,247 @@
-"""Picks the language model (Day 8).
 
-With LLM_MODEL set (see .env.example) the real model is used. Without it, OfflineLLM runs:
-a tiny rule-based stand-in so the graph, tests and evals work with no API key.
-"""
+"""LLM configuration and deterministic offline tool calling."""
+
 import os
 import re
 import uuid
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    ToolMessage,
+)
+
+
+# Explicit offline command patterns.
+# Specific PG commands are checked before generic demo commands.
+COMMAND_PATTERNS = [
+    (
+        r"(?:lookup|look up|find)\s+tenant\s+(\S+)",
+        "lookup_tenant",
+        ("tenant_id",),
+    ),
+    (
+        r"(?:lookup|look up|find)\s+property\s+(\S+)",
+        "lookup_property",
+        ("property_id",),
+    ),
+    (
+        r"(?:lookup|look up|find)\s+bed\s+(\S+)",
+        "lookup_bed",
+        ("bed_id",),
+    ),
+    (
+        r"search\s+records\s+(\w+)\s+(.+)",
+        "search_records",
+        ("table", "query"),
+    ),
+    (
+        r"request\s+documents(?:\s+for)?\s+(\S+)",
+        "request_documents",
+        ("tenant_id",),
+    ),
+    (
+        r"send\s+onboarding\s+update\s+(\S+)\s+(\w+)",
+        "send_onboarding_update",
+        ("tenant_id", "status"),
+    ),
+    (
+        r"collect\s+token\s+advance\s+(\S+)\s+(\d+)",
+        "collect_token_advance",
+        ("tenant_id", "amount"),
+    ),
+    (
+        r"check\s+payment(?:\s+status)?\s+(\S+)",
+        "check_payment_status",
+        ("payment_id",),
+    ),
+    (
+        r"check\s+move-in\s+eligibility(?:\s+for)?\s+(\S+)",
+        "check_move_in_eligibility",
+        ("tenant_id",),
+    ),
+    (
+        r"schedule\s+move-in\s+(\S+)\s+(\d{4}-\d{2}-\d{2})",
+        "schedule_move_in",
+        ("tenant_id", "move_in_date"),
+    ),
+    (
+        r"extract\s+id\s+details(?:\s+for)?\s+(\S+)",
+        "extract_id_details",
+        ("document_id",),
+    ),
+    (
+        r"validate\s+kyc(?:\s+for)?\s+(\S+)",
+        "validate_kyc_fields",
+        ("tenant_id",),
+    ),
+    (
+        r"generate\s+agreement(?:\s+for)?\s+(\S+)",
+        "generate_agreement",
+        ("tenant_id",),
+    ),
+    (
+        r"generate\s+police\s+verification(?:\s+for)?\s+(\S+)",
+        "generate_police_verification",
+        ("tenant_id",),
+    ),
+]
 
 
 class OfflineLLM:
-    """Rule-based stand-in for an LLM. Good enough to test the wiring, not to ship."""
+    """Deterministic offline model for demonstrations and tests."""
 
-    def bind_tools(self, _tools):
+    def __init__(self):
+        self._tools = None
+
+    def bind_tools(self, tools):
+        self._tools = {tool.name: tool for tool in tools}
         return self
+
+    def _tool_call(self, name: str, args: dict) -> AIMessage:
+        """Validate arguments before proposing a tool call."""
+
+        if self._tools is not None:
+            tool = self._tools.get(name)
+
+            if tool is None:
+                return AIMessage(
+                    content=f"Tool '{name}' is not available."
+                )
+
+            try:
+                validated = tool.get_input_schema().model_validate(args)
+                args = validated.model_dump()
+            except ValueError:
+                return AIMessage(
+                    content=f"Invalid arguments for {name}. "
+                    "Please check the required information."
+                )
+
+        return _call(name, args)
 
     def invoke(self, messages: list[BaseMessage]) -> AIMessage:
         last = messages[-1]
+
+        # Preserve the existing tool-result response behavior.
         if isinstance(last, ToolMessage):
-            return AIMessage(content=f"Here is what I found: {last.content}")
+            return AIMessage(
+                content=f"Here is what I found: {last.content}"
+            )
+
         text = last.content if isinstance(last, HumanMessage) else ""
         text = text if isinstance(text, str) else str(text)
-        found = re.search(r"(?:find|look ?up|search)\s+(.+)", text, re.I)
+        text = text.strip().rstrip("?!").strip()
+
+        # PG onboarding commands.
+        for pattern, tool_name, fields in COMMAND_PATTERNS:
+            match = re.fullmatch(pattern, text, re.I)
+
+            if not match:
+                continue
+
+            args = dict(zip(fields, match.groups()))
+
+            for field in args:
+                if field.endswith("_id") or field == "status":
+                    args[field] = args[field].rstrip(".").upper()
+
+            if "table" in args:
+                args["table"] = args["table"].lower()
+
+            if "amount" in args:
+                args["amount"] = int(args["amount"])
+
+            return self._tool_call(tool_name, args)
+
+        # Prevent incomplete PG commands from falling through
+        # to the generic demonstration tools.
+        pg_prefix = re.match(
+            r"^(?:(?:find|lookup|look up)\s+(?:tenant|property|bed)\b"
+            r"|search\s+records\b"
+            r"|request\s+documents\b"
+            r"|send\s+onboarding\s+update\b"
+            r"|collect\s+token\s+advance\b"
+            r"|check\s+payment\b"
+            r"|check\s+move-in\s+eligibility\b"
+            r"|schedule\s+move-in\b"
+            r"|extract\s+id\s+details\b"
+            r"|validate\s+kyc\b"
+            r"|generate\s+(?:agreement|police\s+verification)\b)",
+            text,
+            re.I,
+        )
+
+        if pg_prefix:
+            return AIMessage(
+                content="Please provide the required arguments "
+                "for this PG onboarding command."
+            )
+
+        # Preserve the original demonstration lookup.
+        found = re.search(
+            r"(?:find|look ?up|search)\s+(.+)",
+            text,
+            re.I,
+        )
+
         if found:
-            return _call("lookup_record", {"query": found.group(1).strip(" .?!")})
-        sent = re.search(r"(?:send|message)\s+(\w+)\s*[:,-]\s*(.+)", text, re.I)
+            return self._tool_call(
+                "lookup_record",
+                {"query": found.group(1).strip(" .?!")},
+            )
+
+        # Preserve the original demonstration messaging.
+        sent = re.search(
+            r"(?:send|message)\s+(\w+)\s*[:,-]\s*(.+)",
+            text,
+            re.I,
+        )
+
         if sent:
-            return _call("send_message", {"to": sent.group(1), "text": sent.group(2).strip()})
-        return AIMessage(content="I can look up records ('find <name or city>') or send a message ('send <name>: <text>').")
+            return self._tool_call(
+                "send_message",
+                {
+                    "to": sent.group(1),
+                    "text": sent.group(2).strip(),
+                },
+            )
+
+        return AIMessage(
+            content=(
+                "I am the PG Tenant Onboarding and KYC Agent. "
+                "I can look up tenants, properties and beds, "
+                "validate KYC, request documents, check payments, "
+                "prepare agreements and schedule move-in appointments. "
+                "Try 'find tenant TEN001' or 'validate KYC TEN002'."
+            )
+        )
 
 
 def _call(name: str, args: dict) -> AIMessage:
-    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call_{uuid.uuid4().hex[:8]}"}])
+    """Create a LangChain-compatible tool-call message."""
+
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": name,
+                "args": args,
+                "id": f"call_{uuid.uuid4().hex[:8]}",
+            }
+        ],
+    )
 
 
 def get_llm():
+    """Return the configured live model or the offline fallback."""
+
     model = os.getenv("LLM_MODEL", "").strip()
+
     if not model:
         return OfflineLLM()
+
     from langchain.chat_models import init_chat_model
 
     return init_chat_model(model, temperature=0)

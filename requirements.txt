@@ -1,10 +1,14 @@
+
 # Core agent
 langgraph>=1.0,<2
 langchain>=1.0,<2
 langchain-core>=1.0,<2
-# Pick ONE model provider and uncomment it (see .env.example):
+
+# LLM provider
+langchain-openai>=1.0,<2
+
+# Alternative providers (optional)
 # langchain-google-genai>=2.1
-# langchain-openai>=0.3
 # langchain-groq>=0.3
 
 # API / channel

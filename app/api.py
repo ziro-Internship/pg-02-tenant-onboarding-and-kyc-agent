@@ -1,24 +1,70 @@
-"""HTTP API for your agent (Day 12). Run: uvicorn app.api:app --reload"""
+
+"""HTTP API for the PG onboarding agent."""
+
 from dotenv import load_dotenv
-from fastapi import FastAPI
-from langchain_core.messages import HumanMessage
+from fastapi import FastAPI, HTTPException
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    ToolMessage,
+)
 from pydantic import BaseModel, Field
 
 from app.graph import build_graph
+from app.prompts.output_schema import (
+    AgentResponse,
+    ResponseStatus,
+)
+
 
 load_dotenv()
+
 app = FastAPI(title="Agent API")
+
 graph = build_graph()
 
 
 class ChatIn(BaseModel):
-    thread_id: str = Field(min_length=1, max_length=100)
-    message: str = Field(min_length=1, max_length=4000)
+    thread_id: str = Field(
+        min_length=1,
+        max_length=100,
+    )
+
+    message: str = Field(
+        min_length=1,
+        max_length=4000,
+    )
 
 
 class ApproveIn(BaseModel):
-    thread_id: str = Field(min_length=1, max_length=100)
+    thread_id: str = Field(
+        min_length=1,
+        max_length=100,
+    )
+
     approve: bool
+
+
+def make_config(thread_id):
+    """Build the graph configuration for a conversation."""
+
+    return {
+        "configurable": {
+            "thread_id": thread_id
+        }
+    }
+
+
+def format_response(state):
+    """Preserve existing API fields and add structured output."""
+
+    return {
+        "reply": state["messages"][-1].content,
+        "pending_action": state.get("pending_action"),
+        "structured_response": state.get(
+            "structured_response"
+        ),
+    }
 
 
 @app.get("/health")
@@ -28,17 +74,123 @@ def health():
 
 @app.post("/chat")
 def chat(body: ChatIn):
-    out = graph.invoke({"messages": [HumanMessage(content=body.message)]}, {"configurable": {"thread_id": body.thread_id}})
-    return {"reply": out["messages"][-1].content, "pending_action": out.get("pending_action")}
+    config = make_config(body.thread_id)
+
+    current_state = graph.get_state(config).values
+
+    # Prevent new requests from replacing pending actions.
+    if current_state.get("pending_action"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "An action is awaiting approval. "
+                "Approve or reject it before continuing."
+            ),
+        )
+
+    out = graph.invoke(
+        {
+            "messages": [
+                HumanMessage(content=body.message)
+            ],
+            "approved": False,
+        },
+        config,
+    )
+
+    return format_response(out)
 
 
 @app.post("/approve")
 def approve(body: ApproveIn):
-    config = {"configurable": {"thread_id": body.thread_id}}
+    config = make_config(body.thread_id)
+
+    current_state = graph.get_state(config).values
+
+    pending = current_state.get("pending_action")
+
+    # Approval is only valid when an action is pending.
+    if not pending:
+        raise HTTPException(
+            status_code=409,
+            detail="No action is awaiting approval.",
+        )
+
+    messages = current_state.get("messages", [])
+
+    last = messages[-1] if messages else None
+
+    # Verify that the pending action matches the latest call.
+    if (
+        not isinstance(last, AIMessage)
+        or len(last.tool_calls) != 1
+        or last.tool_calls[0] != pending
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The pending approval is no longer valid.",
+        )
+
     if not body.approve:
-        graph.update_state(config, {"pending_action": None})
-        return {"reply": "Okay, I won't do that.", "pending_action": None}
-    # Run the waiting tool call, then let the agent answer.
-    graph.update_state(config, {"approved": True}, as_node="agent")
+        previous_response = AgentResponse.model_validate(
+            current_state["structured_response"]
+        )
+
+        cancellation_message = "Okay, I won't do that."
+
+        cancelled_response = AgentResponse(
+            intent=previous_response.intent,
+            status=ResponseStatus.CANCELLED,
+            tenant_id=previous_response.tenant_id,
+            tools_used=previous_response.tools_used,
+            requires_approval=False,
+            pending_tool=None,
+            message=cancellation_message,
+            next_action=(
+                "Submit another request when ready."
+            ),
+        )
+
+        graph.update_state(
+            config,
+            {
+                "messages": [
+                    ToolMessage(
+                        content=(
+                            "Tool execution cancelled "
+                            "by human decision."
+                        ),
+                        tool_call_id=pending["id"],
+                        name=pending["name"],
+                        status="error",
+                        artifact={"executed": False},
+                    ),
+                    AIMessage(
+                        content=cancellation_message
+                    ),
+                ],
+                "pending_action": None,
+                "approved": False,
+                "structured_response": (
+                    cancelled_response.model_dump(
+                        mode="json"
+                    )
+                ),
+            },
+            as_node="finalize",
+        )
+
+        return format_response(
+            graph.get_state(config).values
+        )
+
+    # Resume the graph with human approval.
+    graph.update_state(
+        config,
+        {"approved": True},
+        as_node="agent",
+    )
+
     out = graph.invoke(None, config)
-    return {"reply": out["messages"][-1].content, "pending_action": out.get("pending_action")}
+
+    return format_response(out)
