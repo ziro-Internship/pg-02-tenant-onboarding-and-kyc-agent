@@ -1,0 +1,71 @@
+
+"""Simulated messaging tools for PG tenant onboarding."""
+
+import json
+
+from langchain_core.tools import tool
+
+
+REQUIRED_DOCUMENTS = [
+    "Masked Aadhaar or other identity proof",
+    "Passport-size photograph",
+    "College or office ID",
+    "Guardian contact details",
+]
+
+
+ONBOARDING_MESSAGES = {
+    "KYC_PENDING": "Your KYC verification is pending.",
+    "KYC_APPROVED": "Your KYC verification has been approved.",
+    "KYC_REJECTED": "Your KYC requires correction. Please contact the warden.",
+    "BED_ALLOCATED": "Your bed has been allocated.",
+    "PAYMENT_PENDING": "Your token advance payment is pending.",
+    "COMPLETED": "Your onboarding has been completed.",
+}
+
+
+@tool
+def request_documents(tenant_id: str) -> str:
+    """Prepare a simulated request for required tenant KYC documents."""
+    tenant_id = tenant_id.strip()
+
+    if not tenant_id:
+        return json.dumps({"error": "Tenant ID cannot be empty"})
+
+    message = (
+        "Please submit the following documents for PG onboarding: "
+        + ", ".join(REQUIRED_DOCUMENTS)
+        + ". Submit them through an approved secure channel."
+    )
+
+    return json.dumps({
+        "tenant_id": tenant_id,
+        "channel": "simulated_whatsapp",
+        "status": "SIMULATED",
+        "required_documents": REQUIRED_DOCUMENTS,
+        "message": message,
+    })
+
+
+@tool
+def send_onboarding_update(tenant_id: str, status: str) -> str:
+    """Prepare a simulated tenant onboarding status notification."""
+    tenant_id = tenant_id.strip()
+    status = status.strip().upper()
+
+    if not tenant_id:
+        return json.dumps({"error": "Tenant ID cannot be empty"})
+
+    if status not in ONBOARDING_MESSAGES:
+        return json.dumps({
+            "error": "Unsupported onboarding status",
+            "allowed_statuses": list(ONBOARDING_MESSAGES),
+        })
+
+    return json.dumps({
+        "tenant_id": tenant_id,
+        "channel": "simulated_whatsapp",
+        "status": "SIMULATED",
+        "onboarding_status": status,
+        "message": ONBOARDING_MESSAGES[status],
+    })
