@@ -20,3 +20,7 @@ ziro/
 # Local output
 evals/report.md
 *.log
+
+# SQLite database files
+*.db
+*.sqlite3
