@@ -10,10 +10,21 @@ import app.api as api_module
 
 from app.graph import build_graph
 from app.llm import OfflineLLM
+from app.tools import payment_tools
+from app.tools.database import initialize_database
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
+    db_path = tmp_path / "test_web_channel.db"
+    initialize_database(db_path)
+
+    monkeypatch.setattr(
+        payment_tools,
+        "DEFAULT_DB_PATH",
+        db_path,
+    )
+
     graph = build_graph(OfflineLLM())
 
     monkeypatch.setattr(
