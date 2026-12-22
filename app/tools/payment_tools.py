@@ -6,12 +6,18 @@ import sqlite3
 from uuid import uuid4
 
 from langchain_core.tools import tool
+from pydantic import StrictInt
+
+from app.guardrails import (
+    validate_identifier,
+    validate_payment_amount,
+)
 
 from app.tools.database import DEFAULT_DB_PATH
 
 
 @tool
-def collect_token_advance(tenant_id: str, amount: int) -> str:
+def collect_token_advance(tenant_id: str, amount: StrictInt) -> str:
     """Prepare a simulated Razorpay token advance request in INR."""
     tenant_id = tenant_id.strip()
 
@@ -20,10 +26,18 @@ def collect_token_advance(tenant_id: str, amount: int) -> str:
             "error": "Tenant ID cannot be empty"
         })
 
-    if amount <= 0:
-        return json.dumps({
-            "error": "Amount must be greater than zero"
-        })
+    error = validate_identifier(
+        "tenant_id",
+        tenant_id,
+    )
+
+    if error:
+        return json.dumps({"error": error})
+
+    error = validate_payment_amount(amount)
+
+    if error:
+        return json.dumps({"error": error})
 
     try:
         with sqlite3.connect(DEFAULT_DB_PATH) as connection:
@@ -64,6 +78,14 @@ def check_payment_status(payment_id: str) -> str:
         return json.dumps({
             "error": "Payment ID cannot be empty"
         })
+
+    error = validate_identifier(
+        "payment_id",
+        payment_id,
+    )
+
+    if error:
+        return json.dumps({"error": error})
 
     try:
         with sqlite3.connect(DEFAULT_DB_PATH) as connection:

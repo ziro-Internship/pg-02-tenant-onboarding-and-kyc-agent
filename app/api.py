@@ -1,6 +1,8 @@
 
 """HTTP API for the PG onboarding agent."""
 
+from threading import RLock
+
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from langchain_core.messages import (
@@ -8,7 +10,18 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage,
 )
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+)
+
+from app.guardrails import (
+    validate_user_input,
+    validate_thread_id,
+)
 
 from app.graph import build_graph
 from app.prompts.output_schema import (
@@ -23,8 +36,35 @@ app = FastAPI(title="Agent API")
 
 graph = build_graph()
 
+operation_lock = RLock()
+
 
 class ChatIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    @field_validator("thread_id")
+    @classmethod
+    def check_thread_id(cls, value):
+        error = validate_thread_id(value)
+
+        if error:
+            raise ValueError(error)
+
+        return value
+
+    @field_validator("message")
+    @classmethod
+    def check_message(cls, value):
+        error = validate_user_input(value)
+
+        if error:
+            raise ValueError(error)
+
+        return value
+
     thread_id: str = Field(
         min_length=1,
         max_length=100,
@@ -37,12 +77,27 @@ class ChatIn(BaseModel):
 
 
 class ApproveIn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+    )
+
+    @field_validator("thread_id")
+    @classmethod
+    def check_thread_id(cls, value):
+        error = validate_thread_id(value)
+
+        if error:
+            raise ValueError(error)
+
+        return value
+
     thread_id: str = Field(
         min_length=1,
         max_length=100,
     )
 
-    approve: bool
+    approve: StrictBool
 
 
 def make_config(thread_id):
@@ -74,6 +129,11 @@ def health():
 
 @app.post("/chat")
 def chat(body: ChatIn):
+    with operation_lock:
+        return _chat_locked(body)
+
+
+def _chat_locked(body: ChatIn):
     config = make_config(body.thread_id)
 
     current_state = graph.get_state(config).values
@@ -103,6 +163,11 @@ def chat(body: ChatIn):
 
 @app.post("/approve")
 def approve(body: ApproveIn):
+    with operation_lock:
+        return _approve_locked(body)
+
+
+def _approve_locked(body: ApproveIn):
     config = make_config(body.thread_id)
 
     current_state = graph.get_state(config).values

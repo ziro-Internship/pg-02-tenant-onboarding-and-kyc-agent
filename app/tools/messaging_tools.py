@@ -1,9 +1,10 @@
-
 """Simulated messaging tools for PG tenant onboarding."""
 
 import json
 
 from langchain_core.tools import tool
+
+from app.guardrails import validate_identifier
 
 
 REQUIRED_DOCUMENTS = [
@@ -15,25 +16,50 @@ REQUIRED_DOCUMENTS = [
 
 
 ONBOARDING_MESSAGES = {
-    "KYC_PENDING": "Your KYC verification is pending.",
-    "KYC_APPROVED": "Your KYC verification has been approved.",
-    "KYC_REJECTED": "Your KYC requires correction. Please contact the warden.",
-    "BED_ALLOCATED": "Your bed has been allocated.",
-    "PAYMENT_PENDING": "Your token advance payment is pending.",
-    "COMPLETED": "Your onboarding has been completed.",
+    "KYC_PENDING": (
+        "Your KYC verification is pending."
+    ),
+    "KYC_APPROVED": (
+        "Your KYC verification has been approved."
+    ),
+    "KYC_REJECTED": (
+        "Your KYC requires correction. "
+        "Please contact the warden."
+    ),
+    "BED_ALLOCATED": (
+        "Your bed has been allocated."
+    ),
+    "PAYMENT_PENDING": (
+        "Your token advance payment is pending."
+    ),
+    "COMPLETED": (
+        "Your onboarding has been completed."
+    ),
 }
 
 
 @tool
 def request_documents(tenant_id: str) -> str:
-    """Prepare a simulated request for required tenant KYC documents."""
+    """Prepare a simulated request for required KYC documents."""
+
     tenant_id = tenant_id.strip()
 
     if not tenant_id:
-        return json.dumps({"error": "Tenant ID cannot be empty"})
+        return json.dumps({
+            "error": "Tenant ID cannot be empty"
+        })
+
+    error = validate_identifier(
+        "tenant_id",
+        tenant_id,
+    )
+
+    if error:
+        return json.dumps({"error": error})
 
     message = (
-        "Please submit the following documents for PG onboarding: "
+        "Please submit the following documents "
+        "for PG onboarding: "
         + ", ".join(REQUIRED_DOCUMENTS)
         + ". Submit them through an approved secure channel."
     )
@@ -48,18 +74,34 @@ def request_documents(tenant_id: str) -> str:
 
 
 @tool
-def send_onboarding_update(tenant_id: str, status: str) -> str:
-    """Prepare a simulated tenant onboarding status notification."""
+def send_onboarding_update(
+    tenant_id: str,
+    status: str,
+) -> str:
+    """Prepare a simulated onboarding status notification."""
+
     tenant_id = tenant_id.strip()
     status = status.strip().upper()
 
     if not tenant_id:
-        return json.dumps({"error": "Tenant ID cannot be empty"})
+        return json.dumps({
+            "error": "Tenant ID cannot be empty"
+        })
+
+    error = validate_identifier(
+        "tenant_id",
+        tenant_id,
+    )
+
+    if error:
+        return json.dumps({"error": error})
 
     if status not in ONBOARDING_MESSAGES:
         return json.dumps({
             "error": "Unsupported onboarding status",
-            "allowed_statuses": list(ONBOARDING_MESSAGES),
+            "allowed_statuses": list(
+                ONBOARDING_MESSAGES
+            ),
         })
 
     return json.dumps({

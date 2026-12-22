@@ -87,7 +87,7 @@ def test_tool_execution_end_to_end(monkeypatch):
             tool_calls=[
                 {
                     "name": "lookup_tenant",
-                    "args": {"tenant_id": "TEST001"},
+                    "args": {"tenant_id": "TEN001"},
                     "id": "lookup-1",
                     "type": "tool_call",
                 }
@@ -104,7 +104,7 @@ def test_tool_execution_end_to_end(monkeypatch):
         {
             "messages": [
                 HumanMessage(
-                    content="Find tenant TEST001"
+                    content="Find tenant TEN001"
                 )
             ]
         },
@@ -113,7 +113,7 @@ def test_tool_execution_end_to_end(monkeypatch):
 
     response = result["structured_response"]
 
-    assert executions == ["TEST001"]
+    assert executions == ["TEN001"]
     assert len(model.invocations) == 2
 
     assert any(
@@ -123,7 +123,7 @@ def test_tool_execution_end_to_end(monkeypatch):
 
     assert response["status"] == "completed"
     assert response["intent"] == "record_lookup"
-    assert response["tenant_id"] == "TEST001"
+    assert response["tenant_id"] == "TEN001"
     assert response["tools_used"] == ["lookup_tenant"]
     assert response["requires_approval"] is False
 
@@ -132,9 +132,9 @@ def test_approval_required_end_to_end(monkeypatch):
     executions = []
 
     @tool
-    def send_message(tenant_id: str) -> dict:
+    def send_message(to: str, text: str) -> dict:
         """Simulate sending a tenant message."""
-        executions.append(tenant_id)
+        executions.append((to, text))
         return {"success": True}
 
     monkeypatch.setattr(
@@ -153,7 +153,10 @@ def test_approval_required_end_to_end(monkeypatch):
             tool_calls=[
                 {
                     "name": "send_message",
-                    "args": {"tenant_id": "TEST001"},
+                    "args": {
+                        "to": "TestUser",
+                        "text": "Synthetic message",
+                    },
                     "id": "message-1",
                     "type": "tool_call",
                 }
@@ -167,7 +170,7 @@ def test_approval_required_end_to_end(monkeypatch):
         {
             "messages": [
                 HumanMessage(
-                    content="Send a tenant message"
+                    content="send TestUser: Synthetic message"
                 )
             ]
         },
@@ -202,7 +205,7 @@ def test_conversation_state_persistence():
         {
             "messages": [
                 HumanMessage(
-                    content="My tenant ID is TEST001"
+                    content="My tenant ID is TEN001"
                 )
             ]
         },
@@ -223,7 +226,7 @@ def test_conversation_state_persistence():
     assert len(result["messages"]) == 4
 
     assert result["messages"][0].content == (
-        "My tenant ID is TEST001"
+        "My tenant ID is TEN001"
     )
 
     assert result["messages"][-1].content == (

@@ -6,6 +6,7 @@ from pathlib import Path
 
 from langchain_core.messages import (
     AIMessage,
+    HumanMessage,
     SystemMessage,
     ToolMessage,
 )
@@ -13,6 +14,11 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from app.guardrails import (
+    validate_user_input,
+    validate_tool_call,
+    is_financial_calculation_request,
+)
 from app.llm import get_llm
 from app.prompts.response_builder import build_structured_response
 from app.state import AgentState
@@ -28,8 +34,34 @@ def build_graph(llm=None, checkpointer=None):
     """Build the agent graph with structured response finalization."""
 
     model = (llm or get_llm()).bind_tools(TOOLS)
+    registry = {tool.name: tool for tool in TOOLS}
 
     def agent(state: AgentState):
+        last = state["messages"][-1]
+
+        if isinstance(last, HumanMessage):
+            error = validate_user_input(last.content)
+
+            if error:
+                return {
+                    "messages": [AIMessage(content=error)],
+                    "approved": False,
+                }
+
+            if is_financial_calculation_request(last.content):
+                return {
+                    "messages": [
+                        AIMessage(
+                            content=(
+                                "Financial calculations are not "
+                                "supported by this agent. "
+                                "Provide an exact verified amount."
+                            )
+                        )
+                    ],
+                    "approved": False,
+                }
+
         reply = model.invoke(
             [
                 SystemMessage(content=SYSTEM_PROMPT),
@@ -57,6 +89,53 @@ def build_graph(llm=None, checkpointer=None):
         ]
 
         pending = state.get("pending_action")
+
+        user_text = next(
+            (
+                message.content
+                for message in reversed(state["messages"])
+                if isinstance(message, HumanMessage)
+            ),
+            "",
+        )
+
+        errors = [
+            validate_tool_call(
+                call,
+                registry,
+                user_text,
+            )
+            for call in calls
+        ]
+
+        if any(errors):
+            return {
+                "messages": [
+                    *[
+                        ToolMessage(
+                            content=(
+                                "Tool execution blocked: "
+                                + (error or "Invalid tool-call batch.")
+                            ),
+                            tool_call_id=call["id"],
+                            name=call["name"],
+                            status="error",
+                            artifact={"executed": False},
+                        )
+                        for call, error in zip(calls, errors)
+                    ],
+                    AIMessage(
+                        content=(
+                            "Tool request rejected by guardrails: "
+                            + "; ".join(
+                                error for error in errors if error
+                            )
+                        )
+                    ),
+                ],
+                "pending_action": None,
+                "approved": False,
+            }
 
         # Reject batches containing an approval-required
         # action alongside any other tool call.
@@ -209,9 +288,25 @@ if __name__ == "__main__":
                 out = graph.invoke(None, config)
 
             else:
+                pending = out["pending_action"]
+
                 graph.update_state(
                     config,
-                    {"pending_action": None},
+                    {
+                        "messages": [
+                            ToolMessage(
+                                content="Tool execution cancelled.",
+                                tool_call_id=pending["id"],
+                                name=pending["name"],
+                                status="error",
+                                artifact={"executed": False},
+                            ),
+                            AIMessage(content="Okay, cancelled."),
+                        ],
+                        "pending_action": None,
+                        "approved": False,
+                    },
+                    as_node="finalize",
                 )
 
                 print("Okay, cancelled.")
