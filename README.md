@@ -181,3 +181,81 @@ Implementation and testing will progress incrementally, with individual componen
 
 [PG-02 – Tenant Onboarding & KYC Agent](https://github.com/ziro-Internship/pg-02-tenant-onboarding-and-kyc-agent)
 
+## Web Chat Channel (Day 12)
+
+The project includes a responsive browser-based chat channel
+served directly by FastAPI.
+
+### Start the web channel
+
+Run the following command:
+
+    python -m uvicorn app.api:app --host 127.0.0.1 --port 8000
+
+Open http://127.0.0.1:8000/ in your browser.
+
+### Supported features
+
+- Responsive browser-based chat interface.
+- Unique conversation thread identifiers.
+- Conversation memory and thread isolation.
+- Knowledge base retrieval with source references.
+- Synthetic tenant and payment record lookup.
+- Human approval and rejection controls.
+- Pending tool name and argument inspection.
+- Tool-call ID matching for browser approval.
+- Structured response status and executed tool display.
+- Input validation and error handling.
+- Loading indicators and API connection status.
+- New conversation functionality.
+
+### Example commands
+
+- hello
+- What documents are required for KYC?
+- My tenant ID is TEN001
+- What is my tenant ID?
+- find tenant TEN002
+- check payment PAY001
+- send TestUser: Synthetic message
+- collect token advance TEN002 2000
+
+### Channel architecture
+
+| Endpoint | Purpose |
+|---|---|
+| GET / | Web chat interface |
+| GET /static/styles.css | Frontend styling |
+| GET /static/chat.js | Frontend logic |
+| GET /health | API health |
+| POST /chat | Submit a user message |
+| POST /approve | Approve or reject a pending action |
+
+The frontend uses HTML, CSS and vanilla JavaScript.
+No additional frontend dependencies are required.
+
+### Safety and limitations
+
+This channel is intended for local demonstration using
+synthetic data. Messaging and payments remain simulated.
+
+Sensitive tool execution is controlled by the existing
+LangGraph approval and validation workflow.
+
+Browser approval requests include the pending tool-call ID.
+Legacy API clients may omit this field for compatibility.
+
+Conversation memory is process-local. Reloading the page
+starts a new browser conversation.
+
+Production authentication, role-based access control and
+durable conversation storage are outside the current scope.
+
+Do not expose this demonstration service publicly or enter
+real tenant identity documents or payment credentials.
+
+### Channel tests
+
+Run:
+
+    python -m pytest tests/test_web_channel.py -v

@@ -1,0 +1,194 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <meta name="description"
+          content="PG-02 Tenant Onboarding and KYC Assistant">
+
+    <title>PG-02 | Onboarding Assistant</title>
+
+    <link rel="stylesheet" href="/static/styles.css">
+    <script src="/static/chat.js" defer></script>
+</head>
+
+<body>
+
+<div class="app-layout">
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">PG</div>
+            <div>
+                <h2>PG-02</h2>
+                <p>Onboarding Assistant</p>
+            </div>
+        </div>
+
+        <button id="new-chat" class="new-chat-button">
+            + New conversation
+        </button>
+
+        <div class="sidebar-section">
+            <h3>Quick actions</h3>
+
+            <button class="quick-action"
+                    data-message="What documents are required for KYC?">
+                KYC requirements
+            </button>
+
+            <button class="quick-action"
+                    data-message="What is the onboarding policy?">
+                Onboarding policy
+            </button>
+
+            <button class="quick-action"
+                    data-message="What is the payment policy?">
+                Payment policy
+            </button>
+
+            <button class="quick-action"
+                    data-message="What is the move-in policy?">
+                Move-in policy
+            </button>
+
+            <button class="quick-action"
+                    data-message="find tenant TEN002">
+                Find sample tenant
+            </button>
+
+            <button class="quick-action"
+                    data-message="check payment PAY001">
+                Check sample payment
+            </button>
+        </div>
+
+        <div class="sidebar-section">
+            <h3>Conversation</h3>
+            <p id="thread-id" class="thread-id"></p>
+        </div>
+
+        <div class="sidebar-footer">
+            <span class="demo-badge">DEMO ENVIRONMENT</span>
+
+            <p>
+                Use synthetic data only.
+                Messages and payments are simulated.
+            </p>
+        </div>
+
+    </aside>
+
+    <main class="main-panel">
+
+        <header class="chat-header">
+            <div>
+                <h1>Tenant Onboarding Assistant</h1>
+                <p>AI-powered onboarding and KYC support</p>
+            </div>
+
+            <div class="connection-status">
+                <span id="status-dot" class="status-dot"></span>
+                <span id="connection-text">Connecting...</span>
+            </div>
+        </header>
+
+        <section id="messages"
+                 class="messages"
+                 role="log"
+                 aria-label="Conversation"
+                 aria-live="polite">
+        </section>
+
+        <section id="approval-panel"
+                 class="approval-panel"
+                 aria-label="Human approval"
+                 hidden>
+
+            <div class="approval-heading">
+                <h2>Human approval required</h2>
+
+                <p>
+                    Review the proposed action before proceeding.
+                </p>
+            </div>
+
+            <div id="approval-tool"
+                 class="approval-tool">
+            </div>
+
+            <pre id="approval-arguments"
+                 class="approval-arguments"></pre>
+
+            <p class="approval-warning">
+                This is a simulated operation.
+                No real payment or external message will be sent.
+            </p>
+
+            <div class="approval-buttons">
+                <button id="approve-button"
+                        class="approve-button">
+                    Approve action
+                </button>
+
+                <button id="reject-button"
+                        class="reject-button">
+                    Reject action
+                </button>
+            </div>
+
+        </section>
+
+        <div id="loading"
+             class="loading"
+             role="status"
+             hidden>
+            Processing your request...
+        </div>
+
+        <div id="error-banner"
+             class="error-banner"
+             role="alert"
+             hidden>
+        </div>
+
+        <footer class="composer">
+
+            <form id="chat-form">
+
+                <label for="message-input"
+                       class="sr-only">
+                    Your message
+                </label>
+
+                <textarea id="message-input"
+                          rows="2"
+                          maxlength="4000"
+                          placeholder="Ask about KYC, payments or onboarding..."
+                          required></textarea>
+
+                <button id="send-button"
+                        type="submit"
+                        class="send-button">
+                    Send
+                </button>
+
+            </form>
+
+            <p class="composer-note">
+                Enter to send · Shift + Enter for a new line.
+                Do not enter real personal information.
+            </p>
+
+        </footer>
+
+    </main>
+
+</div>
+
+</body>
+</html>

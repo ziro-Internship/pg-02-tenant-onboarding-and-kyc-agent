@@ -1,10 +1,13 @@
 
 """HTTP API for the PG onboarding agent."""
 
+from pathlib import Path
 from threading import RLock
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_core.messages import (
     AIMessage,
     HumanMessage,
@@ -33,6 +36,25 @@ from app.prompts.output_schema import (
 load_dotenv()
 
 app = FastAPI(title="Agent API")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app.mount(
+    "/static",
+    StaticFiles(directory=STATIC_DIR),
+    name="static",
+)
+
+
+@app.get("/", include_in_schema=False)
+def web_chat():
+    """Serve the local web chat channel."""
+
+    return FileResponse(
+        STATIC_DIR / "index.html",
+        media_type="text/html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 graph = build_graph()
 
@@ -98,6 +120,12 @@ class ApproveIn(BaseModel):
     )
 
     approve: StrictBool
+
+    tool_call_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+    )
 
 
 def make_config(thread_id):
@@ -179,6 +207,16 @@ def _approve_locked(body: ApproveIn):
         raise HTTPException(
             status_code=409,
             detail="No action is awaiting approval.",
+        )
+
+    # Bind browser approval to the displayed tool call.
+    if (
+        body.tool_call_id is not None
+        and body.tool_call_id != pending.get("id")
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="The approval does not match the pending action.",
         )
 
     messages = current_state.get("messages", [])
