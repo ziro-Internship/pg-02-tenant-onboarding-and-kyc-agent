@@ -5,6 +5,13 @@ import os
 import re
 import uuid
 
+from app.memory_rag import (
+    recall_tenant_id,
+    is_memory_question,
+    is_policy_question,
+    format_retrieval_response,
+)
+
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
@@ -126,6 +133,13 @@ class OfflineLLM:
 
         # Preserve the existing tool-result response behavior.
         if isinstance(last, ToolMessage):
+            if last.name == "search_documents":
+                return AIMessage(
+                    content=format_retrieval_response(
+                        last.content
+                    )
+                )
+
             return AIMessage(
                 content=f"Here is what I found: {last.content}"
             )
@@ -133,6 +147,30 @@ class OfflineLLM:
         text = last.content if isinstance(last, HumanMessage) else ""
         text = text if isinstance(text, str) else str(text)
         text = text.strip().rstrip("?!").strip()
+
+        # Day 10: Conversation memory.
+        if re.fullmatch(
+            r"my tenant id is\s+(TEN\d+)[.!]?",
+            text,
+            re.I,
+        ):
+            tenant_id = recall_tenant_id(messages)
+
+            return AIMessage(
+                content=f"Tenant ID noted: {tenant_id}."
+            )
+
+        if is_memory_question(text):
+            tenant_id = recall_tenant_id(messages)
+
+            return AIMessage(
+                content=(
+                    f"Your tenant ID is {tenant_id}."
+                    if tenant_id
+                    else "No tenant ID has been provided "
+                         "in this conversation."
+                )
+            )
 
         # PG onboarding commands.
         for pattern, tool_name, fields in COMMAND_PATTERNS:
@@ -177,6 +215,18 @@ class OfflineLLM:
             return AIMessage(
                 content="Please provide the required arguments "
                 "for this PG onboarding command."
+            )
+
+        # Day 10: Read-only policy retrieval.
+        if is_policy_question(text):
+            query = text
+
+            if text.lower().startswith("search documents "):
+                query = text[len("search documents "):].strip()
+
+            return self._tool_call(
+                "search_documents",
+                {"query": query},
             )
 
         # Preserve the original demonstration lookup.

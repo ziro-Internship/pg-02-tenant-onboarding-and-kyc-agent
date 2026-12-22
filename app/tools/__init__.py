@@ -1,13 +1,10 @@
-
 """Tools available to the PG Tenant Onboarding Agent."""
 
-# Original demo tools.
 from app.tools.example_tool import (
     lookup_record,
     send_message,
 )
 
-# Day 6: Database tools.
 from app.tools.pg_tools import (
     lookup_tenant,
     lookup_property,
@@ -15,30 +12,30 @@ from app.tools.pg_tools import (
     search_records,
 )
 
-# Day 7: Messaging tools.
 from app.tools.messaging_tools import (
     request_documents,
     send_onboarding_update,
 )
 
-# Day 7: Payment tools.
 from app.tools.payment_tools import (
     collect_token_advance,
     check_payment_status,
 )
 
-# Day 7: Calendar tools.
 from app.tools.calendar_tools import (
     check_move_in_eligibility,
     schedule_move_in,
 )
 
-# Day 7: Document tools.
 from app.tools.document_tools import (
     extract_id_details,
     validate_kyc_fields,
     generate_agreement,
     generate_police_verification,
+)
+
+from app.tools.retrieval_tools import (
+    search_documents,
 )
 
 
@@ -70,6 +67,9 @@ TOOLS = [
     validate_kyc_fields,
     generate_agreement,
     generate_police_verification,
+
+    # Day 10: Knowledge base retrieval.
+    search_documents,
 ]
 
 
