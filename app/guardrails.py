@@ -167,7 +167,7 @@ def is_financial_calculation_request(text):
 
     financial_topic = re.search(
         r"\b(?:payment|payments|rent|deposit|"
-        r"advance|amount|rupees|inr|fee|fees)\b|₹",
+        r"advance|amount|rupees|inr|fee|fees)\b|\u20b9",
         text,
         re.I,
     )

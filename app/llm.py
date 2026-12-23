@@ -20,6 +20,10 @@ from langchain_core.messages import (
 )
 
 
+LLM_TIMEOUT_SECONDS = 30.0
+LLM_MAX_RETRIES = 2
+
+
 # Explicit offline command patterns.
 # Specific PG commands are checked before generic demo commands.
 COMMAND_PATTERNS = [
@@ -129,6 +133,11 @@ class OfflineLLM:
         return _call(name, args)
 
     def invoke(self, messages: list[BaseMessage]) -> AIMessage:
+        if not messages:
+            return AIMessage(
+                content="Please provide a message."
+            )
+
         last = messages[-1]
 
         # Preserve the existing tool-result response behavior.
@@ -294,4 +303,9 @@ def get_llm():
 
     from langchain.chat_models import init_chat_model
 
-    return init_chat_model(model, temperature=0)
+    return init_chat_model(
+        model,
+        temperature=0,
+        timeout=LLM_TIMEOUT_SECONDS,
+        max_retries=LLM_MAX_RETRIES,
+    )

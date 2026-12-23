@@ -2,6 +2,7 @@
 """LangGraph workflow for the PG onboarding agent."""
 
 import json
+import logging
 from pathlib import Path
 
 from langchain_core.messages import (
@@ -23,6 +24,23 @@ from app.llm import get_llm
 from app.prompts.response_builder import build_structured_response
 from app.state import AgentState
 from app.tools import NEEDS_APPROVAL, TOOLS
+
+
+logger = logging.getLogger(__name__)
+
+
+def handle_tool_error(exc: Exception) -> str:
+    """Return a safe message for tool execution failures."""
+
+    logger.warning(
+        "Tool execution failed: type=%s",
+        type(exc).__name__,
+    )
+
+    return (
+        "The tool could not complete the operation. "
+        "Check the operation status before trying again."
+    )
 
 
 SYSTEM_PROMPT = (
@@ -215,7 +233,13 @@ def build_graph(llm=None, checkpointer=None):
     # Register graph nodes.
     g.add_node("agent", agent)
     g.add_node("approval", approval)
-    g.add_node("tools", ToolNode(TOOLS))
+    g.add_node(
+        "tools",
+        ToolNode(
+            TOOLS,
+            handle_tool_errors=handle_tool_error,
+        ),
+    )
     g.add_node("finalize", finalize)
 
     # Start with the agent node.

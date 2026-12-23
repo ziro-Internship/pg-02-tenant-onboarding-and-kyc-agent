@@ -22,10 +22,13 @@ from pydantic import (
 )
 
 from app.guardrails import (
+    MAX_MESSAGE_LENGTH,
+    MAX_THREAD_ID_LENGTH,
     validate_user_input,
     validate_thread_id,
 )
 
+from app.error_handlers import register_error_handlers
 from app.graph import build_graph
 from app.prompts.output_schema import (
     AgentResponse,
@@ -36,6 +39,7 @@ from app.prompts.output_schema import (
 load_dotenv()
 
 app = FastAPI(title="Agent API")
+register_error_handlers(app)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
@@ -89,12 +93,12 @@ class ChatIn(BaseModel):
 
     thread_id: str = Field(
         min_length=1,
-        max_length=100,
+        max_length=MAX_THREAD_ID_LENGTH,
     )
 
     message: str = Field(
         min_length=1,
-        max_length=4000,
+        max_length=MAX_MESSAGE_LENGTH,
     )
 
 
@@ -116,8 +120,22 @@ class ApproveIn(BaseModel):
 
     thread_id: str = Field(
         min_length=1,
-        max_length=100,
+        max_length=MAX_THREAD_ID_LENGTH,
     )
+
+    @field_validator("tool_call_id")
+    @classmethod
+    def check_tool_call_id(cls, value):
+        if value is None:
+            return value
+
+        if not value.strip():
+            raise ValueError("Tool call ID cannot be empty.")
+
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Tool call ID contains invalid characters.")
+
+        return value
 
     approve: StrictBool
 
