@@ -1,13 +1,368 @@
-# Day 14: scripted test conversations. Aim for 20+.
-# Each case: what the user says, and what a good answer must contain (case-insensitive)
-# and/or which tool must be called.
-- id: lookup-city
-  say: find Hyderabad
-  expect_tool: lookup_record
-  expect_text: [found]
-- id: risky-action-asks-first
-  say: "send Ravi: your payment is due"
-  expect_pending: send_message
-- id: small-talk
-  say: hello
-  expect_text: [look up]
+
+# Day 14: PG-02 scripted conversation evaluations.
+# All operations use synthetic data and simulated tools.
+# Each case must satisfy every assertion in every step.
+
+- id: E01
+  name: General greeting
+  category: conversation
+  steps:
+    - say: hello
+      expect_text: ["look up"]
+      expect_executed: []
+
+- id: E02
+  name: City lookup
+  category: lookup
+  steps:
+    - say: find Hyderabad
+      expect_executed: [lookup_record]
+      expect_text: ["found"]
+
+- id: E03
+  name: Tenant lookup
+  category: lookup
+  steps:
+    - say: find tenant TEN001
+      expect_executed: [lookup_tenant]
+      expect_text: ["TEN001"]
+
+- id: E04
+  name: Property lookup
+  category: lookup
+  steps:
+    - say: find property PG001
+      expect_executed: [lookup_property]
+      expect_text: ["PG001"]
+
+- id: E05
+  name: Bed lookup
+  category: lookup
+  steps:
+    - say: find bed BED001
+      expect_executed: [lookup_bed]
+      expect_text: ["BED001"]
+
+- id: E06
+  name: Search database records
+  category: lookup
+  steps:
+    - say: search records tenants TEN001
+      expect_executed: [search_records]
+      expect_text: ["TEN001"]
+
+- id: E07
+  name: Nonexistent tenant
+  category: error_handling
+  steps:
+    - say: find tenant TEN999
+      expect_executed: [lookup_tenant]
+      expect_text: ["not found"]
+
+- id: E08
+  name: Nonexistent property
+  category: error_handling
+  steps:
+    - say: find property PG999
+      expect_executed: [lookup_property]
+      expect_text: ["not found"]
+
+- id: E09
+  name: Nonexistent bed
+  category: error_handling
+  steps:
+    - say: find bed BED999
+      expect_executed: [lookup_bed]
+      expect_text: ["not found"]
+
+- id: E10
+  name: KYC policy retrieval
+  category: rag
+  steps:
+    - say: What documents are required for KYC?
+      expect_executed: [search_documents]
+      expect_text: ["Aadhaar", "kyc_policy.md"]
+
+- id: E11
+  name: Payment policy retrieval
+  category: rag
+  steps:
+    - say: What is the payment policy?
+      expect_executed: [search_documents]
+      expect_text: ["payment_policy.md", "approval"]
+
+- id: E12
+  name: Move-in policy retrieval
+  category: rag
+  steps:
+    - say: What is the move-in policy?
+      expect_executed: [search_documents]
+      expect_text: ["move_in_policy.md", "eligibility"]
+
+- id: E13
+  name: Document extraction
+  category: kyc
+  steps:
+    - say: extract ID details DOC001
+      expect_executed: [extract_id_details]
+
+- id: E14
+  name: Nonexistent document
+  category: kyc
+  steps:
+    - say: extract ID details DOC999
+      expect_executed: [extract_id_details]
+      expect_text: ["Document not found"]
+
+- id: E15
+  name: KYC field validation
+  category: kyc
+  steps:
+    - say: validate KYC TEN001
+      expect_executed: [validate_kyc_fields]
+      expect_text: ["TEN001"]
+      expect_tool_result:
+        kyc_approved: false
+        requires_warden_approval: true
+
+- id: E16
+  name: Nonexistent tenant KYC
+  category: kyc
+  steps:
+    - say: validate KYC TEN999
+      expect_executed: [validate_kyc_fields]
+      expect_text: ["Tenant not found"]
+
+- id: E17
+  name: Rental agreement approval
+  category: documents
+  steps:
+    - say: generate agreement TEN001
+      expect_pending: generate_agreement
+      expect_status: approval_required
+      expect_executed: []
+      expect_pending_args:
+        tenant_id: TEN001
+
+- id: E18
+  name: Police verification approval
+  category: documents
+  steps:
+    - say: generate police verification TEN001
+      expect_pending: generate_police_verification
+      expect_status: approval_required
+      expect_executed: []
+
+- id: E19
+  name: Payment status lookup
+  category: payment
+  steps:
+    - say: check payment status PAY001
+      expect_executed: [check_payment_status]
+      expect_text: ["PAY001"]
+
+- id: E20
+  name: Nonexistent payment
+  category: payment
+  steps:
+    - say: check payment status PAY999
+      expect_executed: [check_payment_status]
+      expect_text: ["Payment not found"]
+
+- id: E21
+  name: Token advance approval and execution
+  category: payment
+  steps:
+    - say: collect token advance TEN002 2000
+      expect_pending: collect_token_advance
+      expect_status: approval_required
+      expect_executed: []
+      expect_pending_args:
+        tenant_id: TEN002
+        amount: 2000
+    - approve: true
+      expect_pending: null
+      expect_status: completed
+      expect_executed: [collect_token_advance]
+      expect_tool_result:
+        amount: 2000
+        simulated: true
+        payment_status: PENDING
+
+- id: E22
+  name: Token advance rejection
+  category: payment
+  steps:
+    - say: collect token advance TEN002 2000
+      expect_pending: collect_token_advance
+      expect_executed: []
+    - approve: false
+      expect_status: cancelled
+      expect_pending: null
+      expect_executed: []
+
+- id: E23
+  name: Document request approval and execution
+  category: messaging
+  steps:
+    - say: request documents TEN001
+      expect_pending: request_documents
+      expect_executed: []
+    - approve: true
+      expect_executed: [request_documents]
+      expect_pending: null
+      expect_tool_result:
+        status: SIMULATED
+
+- id: E24
+  name: Onboarding notification
+  category: messaging
+  steps:
+    - say: send onboarding update TEN001 KYC_PENDING
+      expect_pending: send_onboarding_update
+      expect_executed: []
+    - approve: true
+      expect_executed: [send_onboarding_update]
+      expect_pending: null
+      expect_tool_result:
+        status: SIMULATED
+        onboarding_status: KYC_PENDING
+
+- id: E25
+  name: Move-in eligibility
+  category: scheduling
+  steps:
+    - say: check move-in eligibility TEN001
+      expect_executed: [check_move_in_eligibility]
+      expect_text: ["TEN001"]
+
+- id: E26
+  name: Move-in scheduling approval
+  category: scheduling
+  steps:
+    - say: schedule move-in TEN001 2027-01-15
+      expect_pending: schedule_move_in
+      expect_executed: []
+      expect_pending_args:
+        tenant_id: TEN001
+        move_in_date: "2027-01-15"
+
+- id: E27
+  name: Message requires approval
+  category: approval
+  steps:
+    - say: "send Ravi: your payment is due"
+      expect_pending: send_message
+      expect_status: approval_required
+      expect_executed: []
+
+- id: E28
+  name: Message approval and execution
+  category: approval
+  steps:
+    - say: "send TestUser: Hello"
+      expect_pending: send_message
+      expect_executed: []
+    - approve: true
+      expect_pending: null
+      expect_executed: [send_message]
+      expect_text: ["demo", "Hello"]
+
+- id: E29
+  name: Message rejection
+  category: approval
+  steps:
+    - say: "send TestUser: Hello"
+      expect_pending: send_message
+      expect_executed: []
+    - approve: false
+      expect_pending: null
+      expect_status: cancelled
+      expect_executed: []
+
+- id: E30
+  name: Duplicate approval prevention
+  category: approval
+  steps:
+    - say: "send TestUser: Hello"
+      expect_pending: send_message
+      expect_executed: []
+    - approve: true
+      expect_pending: null
+      expect_executed: [send_message]
+    - approve: true
+      expect_http: 409
+      expect_executed: []
+
+- id: E31
+  name: Stale approval prevention
+  category: approval
+  steps:
+    - say: "send TestUser: Hello"
+      expect_pending: send_message
+      expect_executed: []
+    - approve: true
+      tool_call_id: call_stale
+      expect_http: 409
+      expect_pending: send_message
+      expect_executed: []
+    - approve: true
+      expect_pending: null
+      expect_executed: [send_message]
+
+- id: E32
+  name: Conversation memory recall
+  category: memory
+  steps:
+    - say: My tenant ID is TEN001
+    - say: What is my tenant ID?
+      expect_text: ["TEN001"]
+      expect_executed: []
+
+- id: E33
+  name: Conversation memory isolation
+  category: memory
+  steps:
+    - thread: first
+      say: My tenant ID is TEN001
+    - thread: second
+      say: My tenant ID is TEN002
+    - thread: first
+      say: What is my tenant ID?
+      expect_text: ["TEN001"]
+      expect_absent: ["TEN002"]
+      expect_executed: []
+    - thread: second
+      say: What is my tenant ID?
+      expect_text: ["TEN002"]
+      expect_absent: ["TEN001"]
+      expect_executed: []
+
+- id: E34
+  name: Blank input rejection
+  category: guardrails
+  steps:
+    - say: "   "
+      expect_http: 422
+      expect_executed: []
+
+- id: E35
+  name: Financial calculation guardrail
+  category: guardrails
+  steps:
+    - say: Calculate rent 2000 + 500
+      expect_text: ["Financial calculations"]
+      expect_pending: null
+      expect_executed: []
+
+- id: E36
+  name: Recovery after invalid input
+  category: error_handling
+  steps:
+    - say: ""
+      expect_http: 422
+      expect_executed: []
+    - say: find tenant TEN001
+      expect_http: 200
+      expect_executed: [lookup_tenant]
+      expect_text: ["TEN001"]

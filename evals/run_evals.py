@@ -1,47 +1,323 @@
-"""Day 14: run the scripted conversations and write evals/report.md.
 
-Run: python evals/run_evals.py
+"""Day 14: run scripted PG-02 conversation evaluations.
+
+Run:
+    python evals/run_evals.py
 """
+
+import os
 import sys
+from collections import defaultdict
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
-from langchain_core.messages import AIMessage, HumanMessage
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.graph import build_graph  # noqa: E402
+# Explicitly select offline execution before importing the API.
+os.environ["LLM_MODEL"] = ""
+
+from fastapi.testclient import TestClient
+
+import app.api as api_module
+
+from app.graph import build_graph
+from app.llm import OfflineLLM
+from scoring import check_step, executed_messages
 
 
-def check(case: dict, out: dict) -> list[str]:
-    problems = []
-    reply = str(out["messages"][-1].content).lower()
-    for word in case.get("expect_text", []):
-        if word.lower() not in reply:
-            problems.append(f"reply is missing '{word}'")
-    tools = [c["name"] for m in out["messages"] if isinstance(m, AIMessage) for c in m.tool_calls]
-    if case.get("expect_tool") and case["expect_tool"] not in tools:
-        problems.append(f"tool {case['expect_tool']} was not called")
-    if case.get("expect_pending") and (out.get("pending_action") or {}).get("name") != case["expect_pending"]:
-        problems.append(f"expected to wait for approval of {case['expect_pending']}")
-    return problems
+EVAL_DIR = ROOT / "evals"
+DATASET = EVAL_DIR / "conversations.yaml"
+REPORT = EVAL_DIR / "report.md"
 
 
-def main() -> int:
-    cases = yaml.safe_load((ROOT / "evals" / "conversations.yaml").read_text(encoding="utf-8"))
-    graph = build_graph()
-    rows, passed = [], 0
+def load_cases():
+    """Load and validate the evaluation dataset."""
+    cases = yaml.safe_load(
+        DATASET.read_text(encoding="utf-8-sig")
+    )
+
+    if not isinstance(cases, list) or not cases:
+        raise ValueError("Evaluation dataset is empty or invalid")
+
+    seen = set()
+
     for case in cases:
-        out = graph.invoke({"messages": [HumanMessage(content=case["say"])]}, {"configurable": {"thread_id": f"eval-{case['id']}"}})
-        problems = check(case, out)
-        passed += not problems
-        rows.append(f"| {case['id']} | {'PASS' if not problems else 'FAIL'} | {'; '.join(problems)} |")
-    rate = round(100 * passed / max(len(cases), 1))
-    report = "\n".join([f"# Eval report\n\nPass rate: **{rate}%** ({passed}/{len(cases)})\n", "| Case | Result | Notes |", "|---|---|---|", *rows, ""])
-    (ROOT / "evals" / "report.md").write_text(report, encoding="utf-8")
-    print(report)
-    return 0 if passed == len(cases) else 1
+        case_id = case["id"]
+
+        if case_id in seen:
+            raise ValueError(f"Duplicate case ID: {case_id}")
+
+        seen.add(case_id)
+
+        if not case.get("steps"):
+            raise ValueError(f"No steps in case: {case_id}")
+
+        for step in case["steps"]:
+            if ("say" in step) == ("approve" in step):
+                raise ValueError(
+                    f"Invalid step in case: {case_id}"
+                )
+
+    return cases
+
+
+def get_state(graph, thread_id):
+    """Read the current isolated conversation state."""
+    config = {
+        "configurable": {
+            "thread_id": thread_id,
+        }
+    }
+
+    return graph.get_state(config).values or {}
+
+
+def run_case(case):
+    """Execute one scripted conversation with isolated memory."""
+    graph = build_graph(OfflineLLM())
+
+    problems = []
+    completed_steps = 0
+
+    with patch.object(api_module, "graph", graph):
+        with TestClient(
+            api_module.app,
+            raise_server_exceptions=False,
+        ) as client:
+
+            for index, step in enumerate(
+                case["steps"], start=1
+            ):
+                suffix = step.get("thread", "default")
+                thread_id = f"eval-{case['id']}-{suffix}"
+
+                before = get_state(graph, thread_id)
+                previous_count = len(
+                    executed_messages(before)
+                )
+
+                try:
+                    if "say" in step:
+                        response = client.post(
+                            "/chat",
+                            json={
+                                "thread_id": thread_id,
+                                "message": step["say"],
+                            },
+                        )
+
+                    else:
+                        payload = {
+                            "thread_id": thread_id,
+                            "approve": step["approve"],
+                        }
+
+                        pending = (
+                            before.get("pending_action") or {}
+                        )
+
+                        tool_call_id = step.get(
+                            "tool_call_id",
+                            pending.get("id"),
+                        )
+
+                        if tool_call_id is not None:
+                            payload["tool_call_id"] = tool_call_id
+
+                        response = client.post(
+                            "/approve",
+                            json=payload,
+                        )
+
+                    after = get_state(graph, thread_id)
+
+                    failures = check_step(
+                        step,
+                        response,
+                        after,
+                        previous_count,
+                    )
+
+                    problems.extend(
+                        f"Step {index}: {failure}"
+                        for failure in failures
+                    )
+
+                    completed_steps += 1
+
+                except Exception as exc:
+                    problems.append(
+                        f"Step {index}: unexpected "
+                        f"{type(exc).__name__}"
+                    )
+                    break
+
+    return {
+        "id": case["id"],
+        "name": case["name"],
+        "category": case["category"],
+        "passed": not problems,
+        "problems": problems,
+        "completed_steps": completed_steps,
+        "total_steps": len(case["steps"]),
+    }
+
+
+def markdown_cell(value):
+    """Keep report values safe inside Markdown tables."""
+    return str(value).replace(
+        "|", "\\|"
+    ).replace("\n", " ")
+
+
+def write_report(results):
+    """Generate the detailed evaluation report."""
+    total = len(results)
+    passed = sum(result["passed"] for result in results)
+    failed = total - passed
+    rate = 100 * passed / total
+
+    completed_steps = sum(
+        result["completed_steps"] for result in results
+    )
+
+    total_steps = sum(
+        result["total_steps"] for result in results
+    )
+
+    categories = defaultdict(
+        lambda: {"passed": 0, "total": 0}
+    )
+
+    for result in results:
+        category = categories[result["category"]]
+        category["total"] += 1
+        category["passed"] += int(result["passed"])
+
+    lines = [
+        "# Eval report",
+        "",
+        "## Day 14 - Baseline evaluation v1",
+        "",
+        "- Project: PG-02 Tenant Onboarding & KYC Agent",
+        "- Model: OfflineLLM",
+        "- Interface: FastAPI TestClient",
+        "- Data: Synthetic records",
+        "- External operations: Simulated",
+        f"- Total conversations: {total}",
+        f"- Passed: {passed}",
+        f"- Failed: {failed}",
+        f"- Steps executed: {completed_steps}/{total_steps}",
+        "",
+        f"Pass rate: **{rate:.2f}%** ({passed}/{total})",
+        "",
+        "## Category results",
+        "",
+        "| Category | Passed | Total | Pass rate |",
+        "|---|---:|---:|---:|",
+    ]
+
+    for name, counts in sorted(categories.items()):
+        category_rate = (
+            100 * counts["passed"] / counts["total"]
+        )
+
+        lines.append(
+            f"| {name} | {counts['passed']} "
+            f"| {counts['total']} | {category_rate:.2f}% |"
+        )
+
+    lines.extend([
+        "",
+        "## Individual results",
+        "",
+        "| Case | Scenario | Result | Notes |",
+        "|---|---|---|---|",
+    ])
+
+    for result in results:
+        status = "PASS" if result["passed"] else "FAIL"
+
+        notes = (
+            "; ".join(result["problems"])
+            or "All assertions passed"
+        )
+
+        lines.append(
+            f"| {result['id']} "
+            f"| {markdown_cell(result['name'])} "
+            f"| {status} "
+            f"| {markdown_cell(notes)} |"
+        )
+
+    lines.extend([
+        "",
+        "## Evaluation limitations",
+        "",
+        "- Offline deterministic model only.",
+        "- Live LLM provider behavior is not evaluated.",
+        "- External payment and messaging integrations "
+        "are not evaluated.",
+        "- Passing scripted cases does not guarantee "
+        "correctness for every possible input.",
+        "",
+    ])
+
+    report = "\n".join(lines)
+    REPORT.write_text(report, encoding="utf-8")
+
+    return passed, total, rate
+
+
+def main():
+    """Run all evaluations and return a CI-compatible exit code."""
+    cases = load_cases()
+    results = []
+
+    print(f"Running {len(cases)} scripted conversations")
+    print("Model: OfflineLLM")
+    print("-" * 60)
+
+    for case in cases:
+        try:
+            result = run_case(case)
+
+        except Exception as exc:
+            result = {
+                "id": case["id"],
+                "name": case["name"],
+                "category": case["category"],
+                "passed": False,
+                "problems": [
+                    f"Case setup failed: {type(exc).__name__}"
+                ],
+                "completed_steps": 0,
+                "total_steps": len(case["steps"]),
+            }
+
+        results.append(result)
+
+        status = "PASS" if result["passed"] else "FAIL"
+
+        print(
+            f"[{status}] {result['id']} - {result['name']}"
+        )
+
+        for problem in result["problems"]:
+            print(f"       {problem}")
+
+    passed, total, rate = write_report(results)
+
+    print("-" * 60)
+    print(f"Passed: {passed}/{total}")
+    print(f"Failed: {total - passed}")
+    print(f"Pass rate: {rate:.2f}%")
+    print(f"Report: {REPORT.relative_to(ROOT)}")
+
+    return 0 if passed == total else 1
 
 
 if __name__ == "__main__":
