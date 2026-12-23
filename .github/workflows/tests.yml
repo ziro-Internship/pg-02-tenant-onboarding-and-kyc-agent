@@ -1,13 +1,36 @@
-name: tests
+﻿name: tests
+
 on: [push, pull_request]
+
 jobs:
   test:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: pytest -q
-      - run: python evals/run_evals.py
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Initialize synthetic SQLite database
+        run: python -c "from app.tools.database import initialize_database; initialize_database()"
+
+      - name: Run regression tests
+        run: pytest -q
+
+      - name: Run scripted conversation evaluations
+        run: python evals/run_evals.py
+
+      - name: Upload evaluation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluation-report
+          path: evals/report.md
+          if-no-files-found: warn

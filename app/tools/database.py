@@ -1,6 +1,7 @@
 
 import csv
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +25,7 @@ def initialize_database(db_path: Path = DEFAULT_DB_PATH) -> None:
     """Create SQLite tables and import records from the CSV datasets."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection, connection:
         for table in sorted(TABLES):
             csv_path = DATA_DIR / f"{table}.csv"
 
@@ -78,7 +79,7 @@ def get_record_count(table: str, db_path: Path = DEFAULT_DB_PATH) -> int:
     if table not in TABLES:
         raise ValueError(f"Unsupported table: {table}")
 
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection, connection:
         result = connection.execute(
             f'SELECT COUNT(*) FROM "{table}"'
         ).fetchone()

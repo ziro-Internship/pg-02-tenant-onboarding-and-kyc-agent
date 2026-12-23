@@ -9,6 +9,8 @@ import os
 import sys
 from collections import defaultdict
 from pathlib import Path
+from contextlib import ExitStack
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import yaml
@@ -25,6 +27,11 @@ import app.api as api_module
 
 from app.graph import build_graph
 from app.llm import OfflineLLM
+from app.tools.database import initialize_database
+from app.tools import pg_tools
+from app.tools import document_tools
+from app.tools import payment_tools
+from app.tools import calendar_tools
 from scoring import check_step, executed_messages
 
 
@@ -272,7 +279,7 @@ def write_report(results):
     return passed, total, rate
 
 
-def main():
+def run_evaluations():
     """Run all evaluations and return a CI-compatible exit code."""
     cases = load_cases()
     results = []
@@ -318,6 +325,29 @@ def main():
     print(f"Report: {REPORT.relative_to(ROOT)}")
 
     return 0 if passed == total else 1
+
+
+def main():
+    """Initialize isolated synthetic data before running evaluations."""
+    with TemporaryDirectory(prefix="pg02-evals-") as temp_dir:
+        db_path = Path(temp_dir) / "pg_onboarding.db"
+
+        initialize_database(db_path)
+
+        print("Evaluation database: initialized from CSV fixtures")
+
+        with ExitStack() as stack:
+            for module in (
+                pg_tools,
+                document_tools,
+                payment_tools,
+                calendar_tools,
+            ):
+                stack.enter_context(
+                    patch.object(module, "DEFAULT_DB_PATH", db_path)
+                )
+
+            return run_evaluations()
 
 
 if __name__ == "__main__":

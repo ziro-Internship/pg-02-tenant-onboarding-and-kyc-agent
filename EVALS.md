@@ -204,3 +204,111 @@ requirements have been satisfied.
 - No production application code changes required.
 
 The v2 evaluation remains reserved for Day 15 after tracing.
+
+## CI failure analysis and reproducibility improvements
+
+### Initial GitHub Actions failure
+
+The initial Day 14 commit (7f043b4) was pushed successfully,
+but its GitHub Actions evaluation failed.
+
+| Metric | Result |
+|---|---:|
+| Passed conversations | 21 |
+| Failed conversations | 15 |
+| Pass rate | 58.33% |
+| Evaluation exit code | 1 |
+
+The generated SQLite database was intentionally excluded
+from Git. The original workflow did not initialize the
+database from the committed CSV datasets.
+
+Consequently, database-dependent evaluations failed in
+the fresh GitHub Actions environment.
+
+### Database initialization correction
+
+The evaluation runner was updated to:
+
+- Create an isolated temporary SQLite database.
+- Initialize the database from committed synthetic CSV fixtures.
+- Redirect database-dependent tools to the temporary database.
+- Execute evaluations independently of the local database.
+- Remove temporary evaluation data after execution.
+- Preserve the original local database.
+
+The GitHub Actions workflow was updated to initialize
+the synthetic database before running regression tests.
+
+An artifact upload step was added to preserve generated
+evaluation reports from CI runs.
+
+### Windows SQLite cleanup correction
+
+The first isolated evaluation run passed all 36 conversations,
+but temporary database cleanup failed with WinError 32.
+
+SQLite connection context managers handle transactions
+but do not automatically close connections.
+
+Explicit connection closure was implemented using
+contextlib.closing while retaining transaction management.
+
+| Module | Connections corrected |
+|---|---:|
+| database.py | 2 |
+| pg_tools.py | 2 |
+| document_tools.py | 3 |
+| payment_tools.py | 2 |
+| calendar_tools.py | 1 |
+| Total | 10 |
+
+No evaluation assertions were weakened or removed.
+
+### Clean-environment verification
+
+The original local database was temporarily made unavailable.
+
+The corrected evaluation runner successfully initialized
+its own temporary database and executed all 36 conversations.
+
+| Verification | Result |
+|---|---|
+| Scripted conversations | 36/36 passed |
+| Pass rate | 100.00% |
+| Evaluation exit code | 0 |
+| Temporary database cleanup | Passed |
+| Original database restoration | Passed |
+| Original database SHA-256 integrity | Matched |
+| Workflow YAML validation | Passed |
+| Python compilation | Passed |
+
+### Additional regression coverage
+
+Three database lifecycle regression tests were added:
+
+- Synthetic database initialization and table population.
+- Explicit database connection closure and file removal.
+- Evaluation execution in a fresh project copy without
+  a pre-existing SQLite database.
+
+The final local regression suite contains 324 passing tests,
+including 20 Day 14 evaluation-related tests.
+
+### Evaluation history
+
+| Environment | Passed | Total | Pass rate | Status |
+|---|---:|---:|---:|---|
+| Initial local baseline | 35 | 36 | 97.22% | Prompt mismatch identified |
+| Corrected local baseline | 36 | 36 | 100.00% | Passed |
+| Initial GitHub Actions | 21 | 36 | 58.33% | Database initialization failure |
+| Initial isolated database run | 36 | 36 | 100.00% | Windows cleanup failure |
+| Corrected isolated database run | 36 | 36 | 100.00% | Passed |
+| Clean-environment local run | 36 | 36 | 100.00% | Passed |
+
+The original baseline reports are retained as historical
+evidence.
+
+Final remote CI verification is pending.
+
+The v2 evaluation remains reserved for Day 15 after tracing.

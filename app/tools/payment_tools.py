@@ -3,6 +3,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from uuid import uuid4
 
 from langchain_core.tools import tool
@@ -40,7 +41,7 @@ def collect_token_advance(tenant_id: str, amount: StrictInt) -> str:
         return json.dumps({"error": error})
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             tenant = connection.execute(
                 "SELECT tenant_id FROM tenants WHERE tenant_id = ?",
                 (tenant_id,),
@@ -88,7 +89,7 @@ def check_payment_status(payment_id: str) -> str:
         return json.dumps({"error": error})
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             payment = connection.execute(

@@ -4,6 +4,7 @@
 import json
 import re
 import sqlite3
+from contextlib import closing
 from datetime import date
 
 from langchain_core.tools import tool
@@ -58,7 +59,7 @@ def extract_id_details(document_id: str) -> str:
         })
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             document = connection.execute(
@@ -115,7 +116,7 @@ def validate_kyc_fields(tenant_id: str) -> str:
         })
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             tenant = connection.execute(
@@ -257,7 +258,7 @@ def _prepare_document(
         return {"error": "Tenant ID cannot be empty"}
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             tenant = connection.execute(

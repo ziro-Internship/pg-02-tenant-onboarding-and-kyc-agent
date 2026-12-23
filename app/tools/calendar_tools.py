@@ -3,6 +3,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 from datetime import date
 from uuid import uuid4
 
@@ -19,7 +20,7 @@ def _check_eligibility(tenant_id: str) -> dict:
         return {"error": "Tenant ID cannot be empty"}
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             tenant = connection.execute(

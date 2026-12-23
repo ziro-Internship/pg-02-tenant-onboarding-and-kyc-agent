@@ -1,6 +1,7 @@
 
 import json
 import sqlite3
+from contextlib import closing
 
 from langchain_core.tools import tool
 
@@ -16,7 +17,7 @@ def _fetch_one(table: str, column: str, value: str) -> str:
         return json.dumps({"error": "Search value cannot be empty"})
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             result = connection.execute(
@@ -81,7 +82,7 @@ def search_records(table: str, query: str) -> str:
     parameters = [f"%{query.strip().lower()}%"] * len(columns)
 
     try:
-        with sqlite3.connect(DEFAULT_DB_PATH) as connection:
+        with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
 
             results = connection.execute(
