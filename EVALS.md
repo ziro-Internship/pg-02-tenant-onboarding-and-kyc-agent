@@ -1,4 +1,4 @@
-﻿# Evals (Days 14-15)
+# Evals (Days 14-15)
 
 **Project:** PG-02 - Tenant Onboarding & KYC Agent
 
@@ -309,6 +309,15 @@ including 20 Day 14 evaluation-related tests.
 The original baseline reports are retained as historical
 evidence.
 
-Final remote CI verification is pending.
+Final remote CI verification succeeded.
+
+| CI verification | Result |
+|---|---|
+| Corrective commit | fef66dd |
+| Verification date | 2026-12-23 |
+| GitHub status checks | 1/1 passed |
+| Overall CI status | Successful |
+
+The original CI failure has been resolved.
 
 The v2 evaluation remains reserved for Day 15 after tracing.
