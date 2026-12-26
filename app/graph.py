@@ -3,6 +3,8 @@
 
 import json
 import logging
+from functools import wraps
+from time import perf_counter
 from pathlib import Path
 
 from langchain_core.messages import (
@@ -20,7 +22,8 @@ from app.guardrails import (
     validate_tool_call,
     is_financial_calculation_request,
 )
-from app.llm import get_llm
+from app.llm import OfflineLLM, get_llm
+from app.tracing import observe
 from app.prompts.response_builder import build_structured_response
 from app.state import AgentState
 from app.tools import NEEDS_APPROVAL, TOOLS
@@ -48,12 +51,182 @@ SYSTEM_PROMPT = (
 ).read_text(encoding="utf-8")
 
 
+def trace_graph_node(node_name):
+    """Instrument a graph node without exporting its state."""
+
+    def decorate(function):
+
+        @wraps(function)
+        def wrapped(state):
+            started = perf_counter()
+
+            with observe(
+                f"graph.{node_name}",
+                metadata={"node": node_name},
+            ) as observation:
+
+                result = function(state)
+
+                output = {
+                    "status": "completed",
+                    "duration_ms": round(
+                        (perf_counter() - started) * 1000,
+                        3,
+                    ),
+                }
+
+                if node_name == "approval":
+                    pending = bool(
+                        result.get("pending_action")
+                    )
+
+                    blocked = any(
+                        isinstance(message, ToolMessage)
+                        and message.artifact == {
+                            "executed": False
+                        }
+                        for message in result.get(
+                            "messages", []
+                        )
+                    )
+
+                    output["pending_approval"] = pending
+
+                    requires_approval = any(
+                        call.get("name") in NEEDS_APPROVAL
+                        for call in getattr(
+                            state["messages"][-1],
+                            "tool_calls",
+                            [],
+                        )
+                    )
+
+                    if blocked:
+                        output["status"] = "blocked"
+                    elif pending:
+                        output["status"] = "pending"
+                    elif (
+                        requires_approval
+                        and state.get("approved") is True
+                    ):
+                        output["status"] = "approved"
+
+                observation.update(output)
+
+                return result
+
+        return wrapped
+
+    return decorate
+
+
+def tool_result_failed(result):
+    """Recognize both framework errors and structured tool error results."""
+
+    if not isinstance(result, ToolMessage):
+        return False
+    if result.status == "error":
+        return True
+    try:
+        payload = json.loads(result.content)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(payload, dict) and bool(payload.get("error"))
+
+
+def trace_tool_call(request, execute):
+    """Observe one native ToolNode execution."""
+
+    started = perf_counter()
+
+    with observe(
+        "graph.tool",
+        as_type="tool",
+        metadata={"node": "tools"},
+    ) as observation:
+
+        try:
+            result = execute(request)
+        except Exception as exc:
+            observation.update({
+                "status": "error",
+                "error_count": 1,
+                "error_type": type(exc).__name__,
+                "duration_ms": round(
+                    (perf_counter() - started) * 1000,
+                    3,
+                ),
+            })
+            raise
+
+        failed = tool_result_failed(result)
+
+        observation.update({
+            "status": "error" if failed else "completed",
+            "error_count": int(failed),
+            "duration_ms": round(
+                (perf_counter() - started) * 1000,
+                3,
+            ),
+        })
+
+        return result
+
+
+async def trace_async_tool_call(request, execute):
+    """Observe one asynchronous native ToolNode execution."""
+
+    started = perf_counter()
+
+    with observe(
+        "graph.tool",
+        as_type="tool",
+        metadata={"node": "tools"},
+    ) as observation:
+
+        try:
+            result = await execute(request)
+        except Exception as exc:
+            observation.update({
+                "status": "error",
+                "error_count": 1,
+                "error_type": type(exc).__name__,
+                "duration_ms": round(
+                    (perf_counter() - started) * 1000,
+                    3,
+                ),
+            })
+            raise
+
+        failed = tool_result_failed(result)
+
+        observation.update({
+            "status": "error" if failed else "completed",
+            "error_count": int(failed),
+            "duration_ms": round(
+                (perf_counter() - started) * 1000,
+                3,
+            ),
+        })
+
+        return result
+
+
 def build_graph(llm=None, checkpointer=None):
     """Build the agent graph with structured response finalization."""
 
-    model = (llm or get_llm()).bind_tools(TOOLS)
+    base_model = llm or get_llm()
+
+    model_type = (
+        "offline"
+        if isinstance(base_model, OfflineLLM)
+        else "live"
+    )
+
+    model = base_model.bind_tools(TOOLS)
     registry = {tool.name: tool for tool in TOOLS}
 
+    @trace_graph_node("agent")
     def agent(state: AgentState):
         last = state["messages"][-1]
 
@@ -80,12 +253,34 @@ def build_graph(llm=None, checkpointer=None):
                     "approved": False,
                 }
 
-        reply = model.invoke(
-            [
-                SystemMessage(content=SYSTEM_PROMPT),
-                *state["messages"],
-            ]
-        )
+        started = perf_counter()
+
+        with observe(
+            "model.invoke",
+            as_type="generation",
+            metadata={
+                "model_type": model_type,
+                "message_count": len(state["messages"]) + 1,
+            },
+        ) as observation:
+
+            reply = model.invoke(
+                [
+                    SystemMessage(content=SYSTEM_PROMPT),
+                    *state["messages"],
+                ]
+            )
+
+            observation.update({
+                "status": "completed",
+                "tool_count": len(
+                    getattr(reply, "tool_calls", []) or []
+                ),
+                "duration_ms": round(
+                    (perf_counter() - started) * 1000,
+                    3,
+                ),
+            })
 
         return {"messages": [reply]}
 
@@ -97,6 +292,7 @@ def build_graph(llm=None, checkpointer=None):
 
         return "finalize"
 
+    @trace_graph_node("approval")
     def approval(state: AgentState):
         calls = state["messages"][-1].tool_calls
 
@@ -218,6 +414,7 @@ def build_graph(llm=None, checkpointer=None):
 
         return "finalize"
 
+    @trace_graph_node("finalize")
     def finalize(state: AgentState):
         response = build_structured_response(state)
 
@@ -238,6 +435,8 @@ def build_graph(llm=None, checkpointer=None):
         ToolNode(
             TOOLS,
             handle_tool_errors=handle_tool_error,
+            wrap_tool_call=trace_tool_call,
+            awrap_tool_call=trace_async_tool_call,
         ),
     )
     g.add_node("finalize", finalize)

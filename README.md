@@ -164,6 +164,26 @@ http://127.0.0.1:8000/docs
 pytest -q
 ```
 
+## Langfuse Tracing
+
+Tracing is disabled by default and exports metadata only. To opt in, set:
+
+```dotenv
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
+LANGFUSE_TRACING_ENVIRONMENT=development
+LANGFUSE_TRACING_ENABLED=true
+```
+
+The named API, graph, model, approval, and tool observations record only
+allowlisted operational metadata (status, duration, counts, node, and model
+mode). Messages, KYC data, credentials, tool arguments, outputs, and thread
+identifiers are never exported. Evaluation traces are also off by default; set
+`PG02_EVAL_TRACING_ENABLED=true` and `LANGFUSE_TRACING_ENABLED=true` to opt in.
+They add only synthetic case and step markers. Use a
+separate Langfuse environment for each deployment stage.
+
 ## Security and Privacy
 
 - Use synthetic data for development and testing.

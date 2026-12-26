@@ -20,7 +20,30 @@ python evals/run_evals.py
 |---|---|---|---|---|
 | v1 (initial) | 2026-12-23 | 97.22% (35/36) | E06 selected lookup_record instead of search_records | Corrected the scripted prompt to use the supported search command syntax |
 | v1 | 2026-12-23 | 100.00% (36/36) | None in the corrected dataset | No production code changes required |
-| v2 (after tracing) | | | | |
+| v2 (after tracing) | 2026-12-26 | 100.00% (36/36) | None | No assertion changes |
+
+## Eval report v2
+
+The offline Day 15 run passed 36 of 36 conversations and all 51 steps across
+12 categories (exit code 0). The report is preserved in
+`evals/baseline_v2.md`; earlier reports remain unchanged. Evaluation tracing
+is disabled by default. To opt in, set both `PG02_EVAL_TRACING_ENABLED=true`
+and `LANGFUSE_TRACING_ENABLED=true`; only synthetic case and step metadata
+is included. Live model behavior remains outside this evaluation.
+
+### Day 15 local verification
+
+- Offline evaluations: 36/36 conversations, 51/51 steps, exit 0.
+- Full pytest: 338 passed, exit 0; focused tracing tests: 12 passed, exit 0.
+- An in-memory Langfuse SDK exporter verified root naming, nested observations,
+  synthetic case/step correlation, failure metadata, and exclusion of supplied
+  private strings from exported attributes. This is not a live cloud audit.
+- `git diff --check`: exit 0. The shared Python installation's `pip check`
+  reports an unrelated ChromaDB gRPC exporter 1.45.2 conflicting with
+  OpenTelemetry 1.46.2 dependencies installed for Langfuse's HTTP exporter.
+  No shared packages were removed or upgraded during this verification.
+- A clean Python 3.12 environment installed `requirements.txt` successfully;
+  its `pip check` exited 0 and its full pytest run passed 338 tests (exit 0).
 
 ## Day 14 - Evaluation results
 
@@ -203,7 +226,7 @@ requirements have been satisfied.
 - Initial and corrected baseline reports preserved.
 - No production application code changes required.
 
-The v2 evaluation remains reserved for Day 15 after tracing.
+The Day 15 v2 evaluation is recorded above.
 
 ## CI failure analysis and reproducibility improvements
 
@@ -320,4 +343,4 @@ Final remote CI verification succeeded.
 
 The original CI failure has been resolved.
 
-The v2 evaluation remains reserved for Day 15 after tracing.
+The Day 15 v2 evaluation is recorded above.

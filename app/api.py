@@ -28,6 +28,13 @@ from app.guardrails import (
     validate_thread_id,
 )
 
+from app.observability import (
+    record_output,
+    shutdown_langfuse,
+    trace_agent_run,
+    tracing_config,
+)
+
 from app.error_handlers import register_error_handlers
 from app.graph import build_graph
 from app.prompts.output_schema import (
@@ -173,6 +180,13 @@ def health():
     return {"ok": True}
 
 
+@app.on_event("shutdown")
+def shutdown_tracing():
+    """Export any queued Langfuse spans before the server exits."""
+
+    shutdown_langfuse()
+
+
 @app.post("/chat")
 def chat(body: ChatIn):
     with operation_lock:
@@ -194,17 +208,35 @@ def _chat_locked(body: ChatIn):
             ),
         )
 
-    out = graph.invoke(
-        {
-            "messages": [
-                HumanMessage(content=body.message)
-            ],
-            "approved": False,
-        },
-        config,
-    )
+    with trace_agent_run(
+        name="handle-chat-turn",
+        thread_id=body.thread_id,
+        route="/chat",
+        input_data={"message": body.message},
+    ) as observation:
+        out = graph.invoke(
+            {
+                "messages": [
+                    HumanMessage(content=body.message)
+                ],
+                "approved": False,
+            },
+            tracing_config(config),
+        )
+        response = format_response(out)
+        record_output(
+            observation,
+            {
+                "reply": response["reply"],
+                "pending_action": (
+                    response["pending_action"]["name"]
+                    if response["pending_action"]
+                    else None
+                ),
+            },
+        )
 
-    return format_response(out)
+    return response
 
 
 @app.post("/approve")
@@ -272,38 +304,53 @@ def _approve_locked(body: ApproveIn):
             ),
         )
 
-        graph.update_state(
-            config,
-            {
-                "messages": [
-                    ToolMessage(
-                        content=(
-                            "Tool execution cancelled "
-                            "by human decision."
-                        ),
-                        tool_call_id=pending["id"],
-                        name=pending["name"],
-                        status="error",
-                        artifact={"executed": False},
-                    ),
-                    AIMessage(
-                        content=cancellation_message
-                    ),
-                ],
-                "pending_action": None,
+        with trace_agent_run(
+            name="resolve-pending-action",
+            thread_id=body.thread_id,
+            route="/approve",
+            input_data={
+                "action": pending["name"],
                 "approved": False,
-                "structured_response": (
-                    cancelled_response.model_dump(
-                        mode="json"
-                    )
-                ),
             },
-            as_node="finalize",
-        )
+        ) as observation:
+            graph.update_state(
+                config,
+                {
+                    "messages": [
+                        ToolMessage(
+                            content=(
+                                "Tool execution cancelled "
+                                "by human decision."
+                            ),
+                            tool_call_id=pending["id"],
+                            name=pending["name"],
+                            status="error",
+                            artifact={"executed": False},
+                        ),
+                        AIMessage(
+                            content=cancellation_message
+                        ),
+                    ],
+                    "pending_action": None,
+                    "approved": False,
+                    "structured_response": (
+                        cancelled_response.model_dump(
+                            mode="json"
+                        )
+                    ),
+                },
+                as_node="finalize",
+            )
+            response = format_response(
+                graph.get_state(config).values
+            )
+            record_output(
+                observation,
+                {"reply": response["reply"], "pending_action": None},
+                status="cancelled",
+            )
 
-        return format_response(
-            graph.get_state(config).values
-        )
+        return response
 
     # Resume the graph with human approval.
     graph.update_state(
@@ -312,6 +359,20 @@ def _approve_locked(body: ApproveIn):
         as_node="agent",
     )
 
-    out = graph.invoke(None, config)
+    with trace_agent_run(
+        name="resolve-pending-action",
+        thread_id=body.thread_id,
+        route="/approve",
+        input_data={
+            "action": pending["name"],
+            "approved": body.approve,
+        },
+    ) as observation:
+        out = graph.invoke(None, tracing_config(config))
+        response = format_response(out)
+        record_output(
+            observation,
+            {"reply": response["reply"], "pending_action": None},
+        )
 
-    return format_response(out)
+    return response

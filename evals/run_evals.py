@@ -20,6 +20,11 @@ sys.path.insert(0, str(ROOT))
 
 # Explicitly select offline execution before importing the API.
 os.environ["LLM_MODEL"] = ""
+# Evaluations stay offline unless explicitly opted in independently of the API.
+if os.getenv("PG02_EVAL_TRACING_ENABLED", "false").lower() not in {
+    "1", "true", "yes", "on"
+}:
+    os.environ["LANGFUSE_TRACING_ENABLED"] = "false"
 
 from fastapi.testclient import TestClient
 
@@ -27,6 +32,7 @@ import app.api as api_module
 
 from app.graph import build_graph
 from app.llm import OfflineLLM
+from app.tracing import evaluation_trace_context
 from app.tools.database import initialize_database
 from app.tools import pg_tools
 from app.tools import document_tools
@@ -107,37 +113,41 @@ def run_case(case):
                 )
 
                 try:
-                    if "say" in step:
-                        response = client.post(
-                            "/chat",
-                            json={
+                    with evaluation_trace_context(
+                        case["id"],
+                        index,
+                    ):
+                        if "say" in step:
+                            response = client.post(
+                                "/chat",
+                                json={
+                                    "thread_id": thread_id,
+                                    "message": step["say"],
+                                },
+                            )
+
+                        else:
+                            payload = {
                                 "thread_id": thread_id,
-                                "message": step["say"],
-                            },
-                        )
+                                "approve": step["approve"],
+                            }
 
-                    else:
-                        payload = {
-                            "thread_id": thread_id,
-                            "approve": step["approve"],
-                        }
+                            pending = (
+                                before.get("pending_action") or {}
+                            )
 
-                        pending = (
-                            before.get("pending_action") or {}
-                        )
+                            tool_call_id = step.get(
+                                "tool_call_id",
+                                pending.get("id"),
+                            )
 
-                        tool_call_id = step.get(
-                            "tool_call_id",
-                            pending.get("id"),
-                        )
+                            if tool_call_id is not None:
+                                payload["tool_call_id"] = tool_call_id
 
-                        if tool_call_id is not None:
-                            payload["tool_call_id"] = tool_call_id
-
-                        response = client.post(
-                            "/approve",
-                            json=payload,
-                        )
+                            response = client.post(
+                                "/approve",
+                                json=payload,
+                            )
 
                     after = get_state(graph, thread_id)
 
