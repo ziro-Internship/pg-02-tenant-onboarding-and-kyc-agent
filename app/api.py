@@ -1,6 +1,7 @@
 
 """HTTP API for the PG onboarding agent."""
 
+import os
 from pathlib import Path
 from threading import RLock
 
@@ -8,6 +9,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi import Request
 from langchain_core.messages import (
     AIMessage,
     HumanMessage,
@@ -35,6 +37,14 @@ from app.observability import (
     tracing_config,
 )
 
+from app.demo_security import enabled as demo_enabled, protect, thread_id as scoped_thread_id
+
+if os.getenv("RENDER", "").lower() == "true":
+    os.environ["LLM_MODEL"] = ""
+    os.environ["LANGFUSE_TRACING_ENABLED"] = "false"
+    os.environ["LANGSMITH_TRACING"] = "false"
+    os.environ["LANGCHAIN_TRACING_V2"] = "false"
+
 from app.error_handlers import register_error_handlers
 from app.graph import build_graph
 from app.prompts.output_schema import (
@@ -46,6 +56,7 @@ from app.prompts.output_schema import (
 load_dotenv()
 
 app = FastAPI(title="Agent API")
+app.middleware("http")(protect)
 register_error_handlers(app)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -188,8 +199,12 @@ def shutdown_tracing():
 
 
 @app.post("/chat")
-def chat(body: ChatIn):
+def chat(body: ChatIn, request: Request):
     with operation_lock:
+        if demo_enabled():
+            body = body.model_copy(update={"thread_id": scoped_thread_id(
+                request.state.demo_session, body.thread_id
+            )})
         return _chat_locked(body)
 
 
@@ -240,8 +255,12 @@ def _chat_locked(body: ChatIn):
 
 
 @app.post("/approve")
-def approve(body: ApproveIn):
+def approve(body: ApproveIn, request: Request):
     with operation_lock:
+        if demo_enabled():
+            body = body.model_copy(update={"thread_id": scoped_thread_id(
+                request.state.demo_session, body.thread_id
+            )})
         return _approve_locked(body)
 
 

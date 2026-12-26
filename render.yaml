@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: pg02-tenant-demo
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: PG02_DEMO_AUTH_REQUIRED
+        value: "true"
+      - key: PG02_DEMO_USER
+        sync: false
+      - key: PG02_DEMO_PASSWORD
+        sync: false
+      - key: PG02_DEMO_SESSION_SECRET
+        sync: false
+      - key: LANGFUSE_TRACING_ENABLED
+        value: "false"
+      - key: LANGSMITH_TRACING
+        value: "false"
+      - key: LANGCHAIN_TRACING_V2
+        value: "false"

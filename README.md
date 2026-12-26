@@ -191,6 +191,42 @@ separate Langfuse environment for each deployment stage.
 - Keep API keys and credentials in the `.env` file.
 - Never commit `.env` or other sensitive configuration files.
 
+## Docker deployment
+
+With Docker Engine and Compose installed, run from the project directory:
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs -f agent
+```
+
+Open http://127.0.0.1:8000/ and check http://127.0.0.1:8000/health.
+Stop the container with `docker compose down`; the named `pg02-data` volume
+is retained. Startup initializes the synthetic CSV fixtures only when the
+database does not already exist. The container uses a non-root user, disables
+tracing and runs the offline model by default. It does not load `.env` or copy
+local databases into the image. Chat history is in memory and is lost on restart.
+
+### Render Free demo
+
+The included `render.yaml` describes a Free Docker web service with `/health`
+as its health check. Configure `PG02_DEMO_USER`, `PG02_DEMO_PASSWORD` (at least
+16 characters), and `PG02_DEMO_SESSION_SECRET` (at least 32 random characters)
+as secrets in Render; do not commit them. Render supplies `PORT`. Render mode
+requires HTTP Basic authentication for the UI, static assets and API, sets
+secure session cookies, isolates conversations per browser session, disables
+tracing, and forces the offline model. `/health` stays public. Deploy only
+synthetic data and keep all external integrations simulated.
+
+The application rate limit is process-local (120 requests per client address
+per minute); proxy addressing may aggregate visitors and restarts clear limits
+and sessions. Use one instance and HTTPS, and apply platform-level abuse controls
+for stronger protection. Render Free's filesystem is ephemeral: SQLite and
+in-memory conversation state are reset on restart or spin-down. Local Compose
+continues to use its named volume and loopback port 8000. No public demo URL has
+been verified yet.
+
 ## Development Status
 
 This project is being developed as part of the Ziro.digital Agent Internship.
@@ -268,11 +304,8 @@ Legacy API clients may omit this field for compatibility.
 Conversation memory is process-local. Reloading the page
 starts a new browser conversation.
 
-Production authentication, role-based access control and
-durable conversation storage are outside the current scope.
-
-Do not expose this demonstration service publicly or enter
-real tenant identity documents or payment credentials.
+The optional demo authentication is not production identity management.
+Do not enter real tenant identity documents or payment credentials.
 
 ### Channel tests
 

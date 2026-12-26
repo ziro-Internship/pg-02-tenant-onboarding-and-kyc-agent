@@ -1,12 +1,15 @@
 
 import csv
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
-DEFAULT_DB_PATH = DATA_DIR / "pg_onboarding.db"
+DEFAULT_DB_PATH = Path(
+    os.environ.get("PG02_DB_PATH", str(DATA_DIR / "pg_onboarding.db"))
+)
 
 TABLES = {
     "properties",
