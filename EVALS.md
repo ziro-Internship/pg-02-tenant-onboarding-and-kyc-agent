@@ -62,7 +62,7 @@ The corrective offline evaluation run passed **43 of 43 conversations** and all 
 | scheduling | 2 | 2 | 100.00% |
 | **Total** | **43** | **43** | **100.00%** |
 
-See `README.md` and `MENTOR_FIX_REPORT.md` for the genuine captured end-to-end synthetic conversation example covering KYC validation, warden approval, `allocate_bed` approval/execution, and database persistence.
+See `README.md` and `evals/baseline_v3_mentor_fix.md` for the genuine captured end-to-end synthetic conversation example covering KYC validation, warden approval, `allocate_bed` approval/execution, and database persistence.
 
 ## Eval report v2
 

@@ -23,6 +23,7 @@ from pydantic import (
     field_validator,
 )
 
+from app.config import get_client_config
 from app.guardrails import (
     MAX_MESSAGE_LENGTH,
     MAX_THREAD_ID_LENGTH,
@@ -189,6 +190,12 @@ def format_response(state):
 @app.get("/health")
 def health():
     return {"ok": True}
+
+
+@app.get("/client")
+def client_profile():
+    """Return non-secret active client configuration metadata."""
+    return get_client_config().public_summary()
 
 
 @app.on_event("shutdown")

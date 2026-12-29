@@ -4,7 +4,16 @@ import json
 
 from langchain_core.tools import tool
 
+from app.config import get_client_config
 from app.guardrails import validate_identifier
+
+
+DOCUMENT_LABELS = {
+    "AADHAAR": "Masked Aadhaar or other identity proof",
+    "PHOTO": "Passport-size photograph",
+    "COLLEGE_ID": "College ID",
+    "OFFICE_ID": "Office ID",
+}
 
 
 REQUIRED_DOCUMENTS = [
@@ -57,18 +66,25 @@ def request_documents(tenant_id: str) -> str:
     if error:
         return json.dumps({"error": error})
 
+    cfg = get_client_config()
+    required_documents = [
+        DOCUMENT_LABELS.get(doc_type, doc_type)
+        for doc_type in cfg.kyc.required_documents
+    ] + ["Guardian contact details"]
+
     message = (
         "Please submit the following documents "
-        "for PG onboarding: "
-        + ", ".join(REQUIRED_DOCUMENTS)
+        f"for {cfg.client.display_name} onboarding: "
+        + ", ".join(required_documents)
         + ". Submit them through an approved secure channel."
     )
 
     return json.dumps({
         "tenant_id": tenant_id,
+        "client_id": cfg.client.client_id,
         "channel": "simulated_whatsapp",
         "status": "SIMULATED",
-        "required_documents": REQUIRED_DOCUMENTS,
+        "required_documents": required_documents,
         "message": message,
     })
 

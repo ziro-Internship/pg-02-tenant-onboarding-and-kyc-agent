@@ -46,7 +46,7 @@ def test_evaluation_runner_works_without_default_database(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
 
-    for directory in ("app", "data", "evals"):
+    for directory in ("app", "config", "data", "evals"):
         shutil.copytree(
             ROOT / directory,
             project / directory,

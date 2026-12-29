@@ -4,6 +4,7 @@ import json
 
 from langchain_core.tools import tool
 
+from app.config import get_client_config
 from app.rag import search_knowledge_base
 
 
@@ -24,12 +25,14 @@ def search_documents(query: str) -> str:
         })
 
     try:
+        cfg = get_client_config()
         documents = search_knowledge_base(
             query=query,
-            top_k=3,
+            top_k=cfg.knowledge_base.top_k,
+            directory=cfg.knowledge_base_path(),
         )
 
-    except OSError:
+    except (OSError, ValueError):
         return json.dumps({
             "error": "Knowledge base could not be read"
         })

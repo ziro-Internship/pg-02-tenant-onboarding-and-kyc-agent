@@ -14,7 +14,16 @@ __pycache__
 .pytest_cache
 .mypy_cache
 .ruff_cache
+.coverage
+htmlcov
+coverage.xml
+dist
+build
+ziro
 .vscode
 .idea
 tests
 evals/report.md
+.local_reports
+MENTOR_FIX_REPORT.md
+DAY*_REPORT.md

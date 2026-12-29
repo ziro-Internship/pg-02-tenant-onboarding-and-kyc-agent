@@ -1,11 +1,53 @@
-# Day 17: everything that changes from one business to the next lives here, not in code.
-client_name: Demo Client
-business_type: <e.g. college, restaurant, hostel, clinic>
-city: Hyderabad
-language: en
-timezone: Asia/Kolkata
-contact_hours: "09:00-21:00"
-currency: INR
-# Actions that always need a human "yes" first
-needs_approval:
-  - send_message
+# Day 17: Default client configuration for PG-02 Tenant Onboarding & KYC Agent.
+# Store only non-secret operational settings here. Keep keys/passwords in env vars.
+
+client:
+  client_id: pg02-sunrise
+  display_name: Sunrise PG Homes
+  brand_badge: PG
+  city: Hyderabad
+  timezone: Asia/Kolkata
+
+support:
+  contact_hours: "09:00-21:00"
+  email: onboarding@sunrise-pg.example.test
+
+properties:
+  allowed_cities:
+    - Hyderabad
+
+kyc:
+  minimum_age: 18
+  required_documents:
+    - AADHAAR
+    - PHOTO
+    - COLLEGE_ID
+  max_retries: 3
+
+agreement:
+  currency: INR
+  require_owner_review: true
+
+payments:
+  currency: INR
+  min_token_advance: 1
+  max_token_advance: 1000000
+
+scheduling:
+  max_advance_days: 730
+
+knowledge_base:
+  directory: knowledge_base
+  top_k: 3
+
+# Mandatory human-approval tools cannot be removed through configuration.
+security:
+  needs_approval:
+    - send_message
+    - request_documents
+    - send_onboarding_update
+    - allocate_bed
+    - collect_token_advance
+    - schedule_move_in
+    - generate_agreement
+    - generate_police_verification

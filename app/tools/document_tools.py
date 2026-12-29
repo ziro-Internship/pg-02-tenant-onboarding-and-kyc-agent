@@ -9,6 +9,7 @@ from datetime import date
 
 from langchain_core.tools import tool
 
+from app.config import get_client_config
 from app.tools.database import DEFAULT_DB_PATH
 
 
@@ -115,6 +116,10 @@ def validate_kyc_fields(tenant_id: str) -> str:
             "error": "Tenant ID cannot be empty"
         })
 
+    cfg = get_client_config()
+    minimum_age = cfg.kyc.minimum_age
+    required_document_types = set(cfg.kyc.required_documents)
+
     try:
         with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             connection.row_factory = sqlite3.Row
@@ -167,13 +172,13 @@ def validate_kyc_fields(tenant_id: str) -> str:
         }
 
         missing_documents = sorted(
-            REQUIRED_DOCUMENT_TYPES - submitted_types
+            required_document_types - submitted_types
         )
 
         relevant_documents = [
             document for document in submitted
             if document["document_type"]
-            in REQUIRED_DOCUMENT_TYPES
+            in required_document_types
         ]
 
         ocr_success = bool(relevant_documents) and all(
@@ -208,7 +213,7 @@ def validate_kyc_fields(tenant_id: str) -> str:
 
         try:
             age = _calculate_age(tenant["date_of_birth"])
-            age_valid = age >= MINIMUM_AGE
+            age_valid = age >= minimum_age
         except (ValueError, TypeError):
             age_valid = False
 
@@ -230,7 +235,9 @@ def validate_kyc_fields(tenant_id: str) -> str:
                 "PASSED" if passed else "REVIEW_REQUIRED"
             ),
             "checks": checks,
-            "minimum_age": MINIMUM_AGE,
+            "minimum_age": minimum_age,
+            "max_retries": cfg.kyc.max_retries,
+            "required_documents": list(cfg.kyc.required_documents),
             "missing_documents": missing_documents,
             "validation_errors": [
                 name for name, valid in checks.items()
@@ -384,7 +391,7 @@ def _prepare_document(
 
         if document_type == "RENTAL_AGREEMENT":
             draft["monthly_rent"] = agreement["monthly_rent"]
-            draft["currency"] = "INR"
+            draft["currency"] = get_client_config().agreement.currency
 
         draft["message"] = (
             "Structured draft prepared for human review. "

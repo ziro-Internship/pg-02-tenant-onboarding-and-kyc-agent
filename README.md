@@ -363,4 +363,16 @@ The following end-to-end transcript was captured directly from the FastAPI `/cha
    - `bed_allocations` row: `('ALLOC_F916D8E18545', 'TEN900', 'BED003', 'PG001', '6500', '2026-12-29T08:11:18+00:00', 'ALLOCATED')`
    - `onboarding_events` row: `('EVT_12AAC1660DFB', 'TEN900', 'BED_ALLOCATED', 'Bed BED003 allocated to tenant TEN900.', 'AGENT')`
 
-See [MENTOR_FIX_REPORT.md](MENTOR_FIX_REPORT.md) and [EVALS.md](EVALS.md) for the full corrective implementation details, exact verification results, and historical vs. current test counts.
+See [EVALS.md](EVALS.md) and [evals/baseline_v3_mentor_fix.md](evals/baseline_v3_mentor_fix.md) for the full corrective evaluation results, historical vs. current test counts, and preserved Day 14/15/v3 reports.
+
+## Client Adoption Kit (Day 17)
+
+The same codebase supports onboarding a different PG or co-living operator through configuration alone — no source code changes required:
+
+- Default profile: `config/client.yaml` (`Sunrise PG Homes`, Hyderabad, age ≥18, `COLLEGE_ID`, `knowledge_base/`)
+- Second fictional client profile: `config/client_second.yaml` (`HarborView Co-Living`, Bengaluru, age ≥21, `OFFICE_ID`, `knowledge_base_second/`)
+- Switch clients by setting `PG02_CLIENT_CONFIG=config/client_second.yaml` and a separate `PG02_DB_PATH`.
+- Inspect active non-secret client settings at `GET /client`.
+- Mandatory KYC, human approval, and security safeguards cannot be disabled via configuration.
+
+See [ADOPTION.md](ADOPTION.md) for the complete onboarding guide, field reference, verification results, and troubleshooting checklist.

@@ -9,6 +9,13 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+dist/
+build/
 *.egg-info/
 ziro/
 
@@ -17,10 +24,15 @@ ziro/
 .idea/
 .DS_Store
 
-# Local output
+# Local output and internal development reports
 evals/report.md
+.local_reports/
+MENTOR_FIX_REPORT.md
+DAY*_REPORT.md
 *.log
 
 # SQLite database files
 *.db
+*.db-*
 *.sqlite3
+*.sqlite3-*

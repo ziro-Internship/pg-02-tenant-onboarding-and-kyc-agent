@@ -9,6 +9,7 @@ from uuid import uuid4
 from langchain_core.tools import tool
 from pydantic import StrictInt
 
+from app.config import get_client_config
 from app.guardrails import (
     validate_identifier,
     validate_payment_amount,
@@ -40,6 +41,24 @@ def collect_token_advance(tenant_id: str, amount: StrictInt) -> str:
     if error:
         return json.dumps({"error": error})
 
+    cfg = get_client_config()
+
+    if amount < cfg.payments.min_token_advance:
+        return json.dumps({
+            "error": (
+                f"Amount must be at least {cfg.payments.min_token_advance} "
+                f"{cfg.payments.currency} for {cfg.client.display_name}"
+            )
+        })
+
+    if amount > cfg.payments.max_token_advance:
+        return json.dumps({
+            "error": (
+                f"Amount cannot exceed {cfg.payments.max_token_advance} "
+                f"{cfg.payments.currency} for {cfg.client.display_name}"
+            )
+        })
+
     try:
         with closing(sqlite3.connect(DEFAULT_DB_PATH)) as connection, connection:
             tenant = connection.execute(
@@ -61,7 +80,7 @@ def collect_token_advance(tenant_id: str, amount: StrictInt) -> str:
         "tenant_id": tenant_id,
         "payment_type": "TOKEN_ADVANCE",
         "amount": amount,
-        "currency": "INR",
+        "currency": cfg.payments.currency,
         "payment_status": "PENDING",
         "payment_gateway": "RAZORPAY",
         "gateway_reference": f"SIM_{uuid4().hex}",

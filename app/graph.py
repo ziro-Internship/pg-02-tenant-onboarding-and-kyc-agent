@@ -17,6 +17,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from app.config import format_client_prompt_context
 from app.guardrails import (
     validate_user_input,
     validate_tool_call,
@@ -266,7 +267,9 @@ def build_graph(llm=None, checkpointer=None):
 
             reply = model.invoke(
                 [
-                    SystemMessage(content=SYSTEM_PROMPT),
+                    SystemMessage(
+                        content=SYSTEM_PROMPT + format_client_prompt_context()
+                    ),
                     *state["messages"],
                 ]
             )

@@ -16,7 +16,9 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && chown appuser:appuser /app/storage
 
 COPY --chown=appuser:appuser app ./app
+COPY --chown=appuser:appuser config ./config
 COPY --chown=appuser:appuser knowledge_base ./knowledge_base
+COPY --chown=appuser:appuser knowledge_base_second ./knowledge_base_second
 COPY --chown=appuser:appuser data/*.csv ./data/
 
 USER appuser

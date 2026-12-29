@@ -429,7 +429,25 @@ elements.quickActions.forEach((button) => {
 });
 
 
+async function loadClientBranding() {
+    try {
+        const response = await fetch("/client", { cache: "no-store" });
+        if (!response.ok) return;
+        const client = await response.json();
+        const badge = document.querySelector(".brand-icon");
+        const title = document.querySelector(".brand h2");
+        const subtitle = document.querySelector(".brand p");
+        if (badge && client.brand_badge) badge.textContent = client.brand_badge;
+        if (title && client.display_name) title.textContent = client.display_name;
+        if (subtitle && client.city) subtitle.textContent = client.city + " Onboarding";
+    } catch (_error) {
+        // Keep static fallback branding when unavailable.
+    }
+}
+
+
 startNewConversation();
+loadClientBranding();
 checkHealth();
 
 setInterval(checkHealth, 15000);

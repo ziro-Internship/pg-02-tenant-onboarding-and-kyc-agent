@@ -112,7 +112,14 @@ def search_knowledge_base(
     if not query_terms or top_k <= 0:
         return []
 
-    documents = load_documents(directory)
+    if directory is not None:
+        resolved_directory = Path(directory)
+    else:
+        from app.config import get_client_config
+
+        resolved_directory = get_client_config().knowledge_base_path()
+
+    documents = load_documents(resolved_directory)
 
     if not documents:
         return []

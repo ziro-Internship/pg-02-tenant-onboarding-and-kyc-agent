@@ -4,11 +4,12 @@
 import json
 import sqlite3
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from uuid import uuid4
 
 from langchain_core.tools import tool
 
+from app.config import get_client_config
 from app.tools.database import DEFAULT_DB_PATH
 
 
@@ -139,6 +140,17 @@ def schedule_move_in(tenant_id: str, move_in_date: str) -> str:
     if requested_date < date.today():
         return json.dumps({
             "error": "Move-in date cannot be in the past"
+        })
+
+    cfg = get_client_config()
+    latest_allowed = date.today() + timedelta(days=cfg.scheduling.max_advance_days)
+
+    if requested_date > latest_allowed:
+        return json.dumps({
+            "error": (
+                "Move-in date exceeds the maximum advance booking window "
+                f"({cfg.scheduling.max_advance_days} days)"
+            )
         })
 
     eligibility = _check_eligibility(tenant_id)

@@ -5,6 +5,7 @@ import os
 import re
 import uuid
 
+from app.config import get_client_config
 from app.memory_rag import (
     recall_tenant_id,
     is_memory_question,
@@ -273,9 +274,12 @@ class OfflineLLM:
                 },
             )
 
+        cfg = get_client_config()
+
         return AIMessage(
             content=(
-                "I am the PG Tenant Onboarding and KYC Agent. "
+                f"I am the {cfg.client.display_name} "
+                f"Tenant Onboarding and KYC Agent ({cfg.client.city}). "
                 "I can look up tenants, properties and beds, "
                 "validate KYC, allocate vacant beds, "
                 "request documents, check payments, "

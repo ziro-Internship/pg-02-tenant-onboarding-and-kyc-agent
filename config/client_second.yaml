@@ -1,0 +1,53 @@
+# Day 17: Second fictional client configuration demonstrating swap-by-config.
+# No code changes required. Select with: PG02_CLIENT_CONFIG=config/client_second.yaml
+
+client:
+  client_id: harborview-coliving
+  display_name: HarborView Co-Living
+  brand_badge: HV
+  city: Bengaluru
+  timezone: Asia/Kolkata
+
+support:
+  contact_hours: "08:00-22:00"
+  email: support@harborview-coliving.example.test
+
+properties:
+  allowed_cities:
+    - Bengaluru
+
+kyc:
+  minimum_age: 21
+  required_documents:
+    - AADHAAR
+    - PHOTO
+    - OFFICE_ID
+  max_retries: 2
+
+agreement:
+  currency: INR
+  require_owner_review: true
+
+payments:
+  currency: INR
+  min_token_advance: 5000
+  max_token_advance: 50000
+
+scheduling:
+  max_advance_days: 30
+
+knowledge_base:
+  directory: knowledge_base_second
+  top_k: 2
+
+# Mandatory human-approval tools remain enforced identically for every client.
+security:
+  needs_approval:
+    - send_message
+    - request_documents
+    - send_onboarding_update
+    - allocate_bed
+    - collect_token_advance
+    - schedule_move_in
+    - generate_agreement
+    - generate_police_verification

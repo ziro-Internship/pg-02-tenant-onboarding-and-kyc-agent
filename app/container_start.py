@@ -31,9 +31,12 @@ def ensure_database(db_path: Path = DEFAULT_DB_PATH) -> None:
 
 
 def main() -> None:
+    from app.config import get_client_config, validate_client_database_isolation
     from app.demo_security import validate_configuration
 
     validate_configuration()
+    get_client_config()
+    validate_client_database_isolation()
     ensure_database()
     port = os.getenv("PORT", "8000")
     if not port.isascii() or not port.isdigit() or not 1 <= int(port) <= 65535:
