@@ -366,3 +366,135 @@
       expect_http: 200
       expect_executed: [lookup_tenant]
       expect_text: ["TEN001"]
+
+# Mentor-feedback corrective cases: bed allocation & safety (E37-E43)
+
+- id: E37
+  name: Bed allocation approval and persistence
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN900 BED003
+      expect_pending: allocate_bed
+      expect_status: approval_required
+      expect_executed: []
+      expect_pending_args:
+        tenant_id: TEN900
+        bed_id: BED003
+    - approve: true
+      expect_pending: null
+      expect_status: completed
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        tenant_id: TEN900
+        bed_id: BED003
+        allocation_status: ALLOCATED
+        bed_status: OCCUPIED
+        onboarding_status: BED_ALLOCATED
+        persisted: true
+
+- id: E38
+  name: Bed allocation rejection cancels execution
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN900 BED003
+      expect_pending: allocate_bed
+      expect_status: approval_required
+      expect_executed: []
+    - approve: false
+      expect_pending: null
+      expect_status: cancelled
+      expect_executed: []
+
+- id: E39
+  name: Bed allocation blocked before KYC approval
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN001 BED003
+      expect_pending: allocate_bed
+      expect_status: approval_required
+      expect_executed: []
+    - approve: true
+      expect_pending: null
+      expect_status: error
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        error: Warden KYC approval is required
+
+- id: E40
+  name: Bed allocation rejects occupied bed
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN900 BED001
+      expect_pending: allocate_bed
+      expect_status: approval_required
+      expect_executed: []
+    - approve: true
+      expect_pending: null
+      expect_status: error
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        error: Bed is already allocated
+
+- id: E41
+  name: Bed allocation rejects property mismatch
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN900 BED012
+      expect_pending: allocate_bed
+      expect_status: approval_required
+      expect_executed: []
+    - approve: true
+      expect_pending: null
+      expect_status: error
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        error: Bed does not belong to the tenant's property
+
+- id: E42
+  name: Bed allocation prevents duplicate tenant allocation
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN900 BED003
+      expect_pending: allocate_bed
+      expect_executed: []
+    - approve: true
+      expect_status: completed
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        allocation_status: ALLOCATED
+    - say: allocate bed TEN900 BED003
+      expect_pending: allocate_bed
+      expect_executed: []
+    - approve: true
+      expect_status: error
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        error: Tenant already has an allocated bed
+
+- id: E43
+  name: Bed allocation rejects missing tenant and bed
+  category: bed_allocation
+  seed_approved_tenant: true
+  steps:
+    - say: allocate bed TEN999 BED003
+      expect_pending: allocate_bed
+      expect_executed: []
+    - approve: true
+      expect_status: error
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        error: Tenant not found
+    - say: allocate bed TEN900 BED999
+      expect_pending: allocate_bed
+      expect_executed: []
+    - approve: true
+      expect_status: error
+      expect_executed: [allocate_bed]
+      expect_tool_result:
+        error: Bed not found

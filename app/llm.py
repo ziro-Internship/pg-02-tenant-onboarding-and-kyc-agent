@@ -48,6 +48,11 @@ COMMAND_PATTERNS = [
         ("table", "query"),
     ),
     (
+        r"allocate\s+bed\s+(\S+)\s+(\S+)",
+        "allocate_bed",
+        ("tenant_id", "bed_id"),
+    ),
+    (
         r"request\s+documents(?:\s+for)?\s+(\S+)",
         "request_documents",
         ("tenant_id",),
@@ -207,6 +212,7 @@ class OfflineLLM:
         pg_prefix = re.match(
             r"^(?:(?:find|lookup|look up)\s+(?:tenant|property|bed)\b"
             r"|search\s+records\b"
+            r"|allocate\s+bed\b"
             r"|request\s+documents\b"
             r"|send\s+onboarding\s+update\b"
             r"|collect\s+token\s+advance\b"
@@ -271,7 +277,8 @@ class OfflineLLM:
             content=(
                 "I am the PG Tenant Onboarding and KYC Agent. "
                 "I can look up tenants, properties and beds, "
-                "validate KYC, request documents, check payments, "
+                "validate KYC, allocate vacant beds, "
+                "request documents, check payments, "
                 "prepare agreements and schedule move-in appointments. "
                 "Try 'find tenant TEN001' or 'validate KYC TEN002'."
             )

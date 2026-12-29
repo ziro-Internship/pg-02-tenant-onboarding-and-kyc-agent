@@ -92,7 +92,7 @@ def test_evaluation_runner_works_without_default_database(tmp_path):
         result.stdout + "\n" + result.stderr
     )
 
-    assert "Passed: 36/36" in result.stdout
+    assert "Passed: 43/43" in result.stdout
     assert "Pass rate: 100.00%" in result.stdout
     assert not default_db.exists()
 

@@ -23,6 +23,23 @@ TABLES = {
     "onboarding_events",
 }
 
+ALLOCATION_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS "bed_allocations" (
+    "allocation_id" TEXT PRIMARY KEY,
+    "tenant_id" TEXT NOT NULL UNIQUE,
+    "bed_id" TEXT NOT NULL UNIQUE,
+    "property_id" TEXT NOT NULL,
+    "monthly_rent" TEXT,
+    "allocated_at" TEXT NOT NULL,
+    "status" TEXT NOT NULL
+)
+"""
+
+
+def ensure_bed_allocations_table(connection: sqlite3.Connection) -> None:
+    """Create the non-destructive bed_allocations table if missing."""
+    connection.execute(ALLOCATION_TABLE_SQL)
+
 
 def initialize_database(db_path: Path = DEFAULT_DB_PATH) -> None:
     """Create SQLite tables and import records from the CSV datasets."""
@@ -70,6 +87,8 @@ def initialize_database(db_path: Path = DEFAULT_DB_PATH) -> None:
 
                 if rows:
                     connection.executemany(insert_sql, rows)
+
+        ensure_bed_allocations_table(connection)
 
 
 def get_connection(db_path: Path = DEFAULT_DB_PATH):

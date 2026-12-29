@@ -284,7 +284,8 @@ def _prepare_document(
             ).fetchall()
 
             if (
-                tenant["onboarding_status"] != "KYC_APPROVED"
+                tenant["onboarding_status"]
+                not in {"KYC_APPROVED", "BED_ALLOCATED"}
                 or len(reviews) != 1
                 or reviews[0]["warden_decision"] != "APPROVED"
             ):
@@ -309,6 +310,59 @@ def _prepare_document(
                 }
 
             agreement = agreements[0]
+
+            allocation_table = connection.execute(
+                """
+                SELECT 1
+                FROM sqlite_master
+                WHERE type = 'table' AND name = 'bed_allocations'
+                """
+            ).fetchone()
+
+            if allocation_table is not None:
+                tenant_allocation = connection.execute(
+                    """
+                    SELECT bed_id
+                    FROM bed_allocations
+                    WHERE tenant_id = ?
+                    LIMIT 1
+                    """,
+                    (tenant_id,),
+                ).fetchone()
+
+                if (
+                    tenant_allocation is not None
+                    and tenant_allocation["bed_id"] != agreement["bed_id"]
+                ):
+                    return {
+                        "error": (
+                            "Agreement bed conflicts with the persisted "
+                            "allocated bed"
+                        ),
+                        "allocated_bed_id": tenant_allocation["bed_id"],
+                        "agreement_bed_id": agreement["bed_id"],
+                    }
+
+                bed_allocation = connection.execute(
+                    """
+                    SELECT tenant_id
+                    FROM bed_allocations
+                    WHERE bed_id = ?
+                    LIMIT 1
+                    """,
+                    (agreement["bed_id"],),
+                ).fetchone()
+
+                if (
+                    bed_allocation is not None
+                    and bed_allocation["tenant_id"] != tenant_id
+                ):
+                    return {
+                        "error": (
+                            "Agreement bed is allocated to another tenant"
+                        ),
+                        "agreement_bed_id": agreement["bed_id"],
+                    }
 
         draft = {
             "document_type": document_type,

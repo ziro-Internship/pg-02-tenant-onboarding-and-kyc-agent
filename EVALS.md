@@ -1,4 +1,4 @@
-# Evals (Days 14-15)
+# Evals (Days 14-15 & Mentor Feedback Corrective v3)
 
 **Project:** PG-02 - Tenant Onboarding & KYC Agent
 
@@ -21,6 +21,48 @@ python evals/run_evals.py
 | v1 (initial) | 2026-12-23 | 97.22% (35/36) | E06 selected lookup_record instead of search_records | Corrected the scripted prompt to use the supported search command syntax |
 | v1 | 2026-12-23 | 100.00% (36/36) | None in the corrected dataset | No production code changes required |
 | v2 (after tracing) | 2026-12-26 | 100.00% (36/36) | None | No assertion changes |
+| v3 (mentor fix) | 2026-12-29 | 100.00% (43/43) | None | Added `allocate_bed` tool, atomic SQLite transactions, and 7 bed allocation cases (E37–E43) |
+
+## Corrective evaluation v3 (post mentor feedback)
+
+The corrective offline evaluation run passed **43 of 43 conversations** and all **69 of 69 steps** across **13 categories** (exit code 0). All 36 original Day 14/15 conversations (E01–E36) were preserved unchanged alongside 7 new bed allocation cases (E37–E43). The preserved submission report is saved at `evals/baseline_v3_mentor_fix.md`; all earlier baseline reports remain untouched as historical evidence:
+
+- `evals/baseline_initial.md` (Day 14 initial, 35/36, 97.22%)
+- `evals/baseline_v1.md` (Day 14 corrected, 36/36, 100.00%) — ready for Day 14 submission
+- `evals/baseline_v1_reproducible.md` (Day 14 reproducible isolated DB, 36/36, 100.00%) — ready for Day 14 submission
+- `evals/baseline_v2.md` (Day 15 post-tracing, 36/36, 100.00%)
+- `evals/baseline_v3_mentor_fix.md` (Corrective post-mentor-feedback, 43/43, 100.00%)
+
+### Current verification vs. historical test counts
+
+| Milestone | Scope | Recorded pytest result | Notes |
+|---|---|---|---|
+| Day 14 initial (historical) | Pre-CI fix | 321 passed | Historical snapshot recorded at Day 14 |
+| Day 14 CI fix (historical) | Isolated DB lifecycle | 324 passed | Historical snapshot after commit `fef66dd` |
+| Day 15 (historical) | Langfuse metadata tracing | 338 passed | Historical snapshot after commit `487de39` |
+| Day 16 pre-fix baseline (historical) | Render Docker demo | 344 passed, 1 failed in sandbox (`os.link` NTFS restriction) | Verified pre-fix repository baseline |
+| **Current (mentor fix)** | **`allocate_bed` + docs + evals v3 + integration review** | **`377 passed, 2 warnings in 84.53s (0:01:24)`** | **Exact final `ziro\Scripts\python.exe -m pytest -q` summary (exit 0)** |
+
+### Category results (v3)
+
+| Category | Passed | Total | Pass rate |
+|---|---:|---:|---:|
+| approval | 5 | 5 | 100.00% |
+| bed_allocation | 7 | 7 | 100.00% |
+| conversation | 1 | 1 | 100.00% |
+| documents | 2 | 2 | 100.00% |
+| error_handling | 4 | 4 | 100.00% |
+| guardrails | 2 | 2 | 100.00% |
+| kyc | 4 | 4 | 100.00% |
+| lookup | 5 | 5 | 100.00% |
+| memory | 2 | 2 | 100.00% |
+| messaging | 2 | 2 | 100.00% |
+| payment | 4 | 4 | 100.00% |
+| rag | 3 | 3 | 100.00% |
+| scheduling | 2 | 2 | 100.00% |
+| **Total** | **43** | **43** | **100.00%** |
+
+See `README.md` and `MENTOR_FIX_REPORT.md` for the genuine captured end-to-end synthetic conversation example covering KYC validation, warden approval, `allocate_bed` approval/execution, and database persistence.
 
 ## Eval report v2
 
@@ -186,12 +228,15 @@ Both checks completed without reported errors.
 
 | File | Purpose |
 |---|---|
-| `evals/conversations.yaml` | 36 scripted evaluation conversations |
-| `evals/run_evals.py` | Automated conversation evaluation runner |
+| `evals/conversations.yaml` | 43 scripted evaluation conversations (E01–E36 preserved + E37–E43 bed allocation) |
+| `evals/run_evals.py` | Automated conversation evaluation runner (with isolated per-case DB seeding) |
 | `evals/scoring.py` | Deterministic assertion and scoring logic |
 | `evals/__init__.py` | Evaluation package initialization |
-| `evals/baseline_initial.md` | Preserved initial 97.22% evaluation report |
-| `evals/baseline_v1.md` | Preserved corrected 100.00% evaluation report |
+| `evals/baseline_initial.md` | Preserved initial 97.22% (35/36) historical report |
+| `evals/baseline_v1.md` | Preserved corrected 100.00% (36/36) Day 14 submission report |
+| `evals/baseline_v1_reproducible.md` | Preserved reproducible isolated-DB 100.00% (36/36) Day 14 report |
+| `evals/baseline_v2.md` | Preserved Day 15 100.00% (36/36) post-tracing report |
+| `evals/baseline_v3_mentor_fix.md` | Preserved corrective 100.00% (43/43) mentor-feedback report |
 | `evals/report.md` | Automatically generated local evaluation report |
 | `tests/test_evals.py` | 17 evaluation framework regression tests |
 

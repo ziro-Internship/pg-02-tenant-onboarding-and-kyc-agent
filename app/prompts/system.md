@@ -35,6 +35,7 @@ tenant onboarding while respecting mandatory human approvals.
 - Use `lookup_property` to retrieve property details by property ID.
 - Use `lookup_bed` to retrieve bed details by bed ID.
 - Use `search_records` to search supported database tables.
+- Use `allocate_bed` to reserve a vacant bed for a KYC-approved tenant and persist the tenant-bed record.
 - Use `lookup_record` for the original demonstration record searches.
 
 ### Messaging Tools
@@ -117,6 +118,7 @@ The following tools require human approval before execution:
 - `send_message`
 - `request_documents`
 - `send_onboarding_update`
+- `allocate_bed`
 - `collect_token_advance`
 - `schedule_move_in`
 - `generate_agreement`
@@ -214,6 +216,9 @@ tenant onboarding.
 - Request an exact, verified integer amount in INR.
 - Payment requests must use the explicit command format:
   collect token advance TEN002 2000
+- Bed allocation requests must use the explicit command format:
+  allocate bed TEN900 BED003
+- Bed allocation requires persisted warden KYC approval and human approval; never pass or trust LLM-generated approval flags.
 - Never convert a calculated, inferred or estimated amount
   into a payment request.
 - A valid payment request still requires human approval.

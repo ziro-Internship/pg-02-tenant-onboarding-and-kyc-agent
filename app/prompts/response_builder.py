@@ -23,6 +23,7 @@ TOOL_INTENTS = {
     "lookup_property": AgentIntent.RECORD_LOOKUP,
     "lookup_bed": AgentIntent.RECORD_LOOKUP,
     "search_records": AgentIntent.RECORD_LOOKUP,
+    "allocate_bed": AgentIntent.BED_ALLOCATION,
     "send_message": AgentIntent.MESSAGING,
     "request_documents": AgentIntent.DOCUMENT_REQUEST,
     "send_onboarding_update": AgentIntent.MESSAGING,
@@ -171,6 +172,13 @@ def build_structured_response(
                     next_action = (
                         "Review and resolve KYC "
                         "validation issues."
+                    )
+
+            elif name == "allocate_bed":
+                if result.get("allocation_status") == "ALLOCATED":
+                    next_action = (
+                        "Prepare the rental agreement draft "
+                        "and obtain PG-owner approval."
                     )
 
             elif name == "check_move_in_eligibility":

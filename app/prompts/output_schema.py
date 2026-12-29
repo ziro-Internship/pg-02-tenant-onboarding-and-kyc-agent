@@ -19,6 +19,7 @@ class AgentIntent(str, Enum):
     DOCUMENT_REQUEST = "document_request"
     DOCUMENT_EXTRACTION = "document_extraction"
     KYC_VALIDATION = "kyc_validation"
+    BED_ALLOCATION = "bed_allocation"
     MESSAGING = "messaging"
     PAYMENT = "payment"
     AGREEMENT = "agreement"

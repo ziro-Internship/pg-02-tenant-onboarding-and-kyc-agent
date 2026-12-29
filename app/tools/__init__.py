@@ -10,6 +10,7 @@ from app.tools.pg_tools import (
     lookup_property,
     lookup_bed,
     search_records,
+    allocate_bed,
 )
 
 from app.tools.messaging_tools import (
@@ -49,6 +50,7 @@ TOOLS = [
     lookup_property,
     lookup_bed,
     search_records,
+    allocate_bed,
 
     # Messaging tools.
     request_documents,
@@ -78,6 +80,7 @@ NEEDS_APPROVAL = {
     "send_message",
     "request_documents",
     "send_onboarding_update",
+    "allocate_bed",
     "collect_token_advance",
     "schedule_move_in",
     "generate_agreement",

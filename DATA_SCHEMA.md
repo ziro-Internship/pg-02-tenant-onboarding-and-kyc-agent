@@ -34,6 +34,7 @@ The proposed database uses PostgreSQL.
 | agreements | Tracks rental agreements and police-verification documents. |
 | payments | Tracks token advance and initial rent payments. |
 | onboarding_events | Maintains a history of important onboarding activities. |
+| bed_allocations | Tracks atomic tenant-bed reservations with uniqueness constraints (created non-destructively in SQLite without altering CSV fixtures). |
 
 ## 3. Table Definitions
 
@@ -247,6 +248,20 @@ Maintains a history of important actions performed during onboarding.
 | event_id | tenant_id | event_type | event_description | performed_by |
 |---|---|---|---|---|
 | EVT001 | TEN001 | DOCUMENT_REQUESTED | Initial KYC document request sent. | Agent |
+
+### 3.10 bed_allocations (SQLite operational table)
+
+Persists atomic tenant-bed reservations created by `allocate_bed` without modifying the nine CSV-backed fixture tables. Created lazily with `CREATE TABLE IF NOT EXISTS`.
+
+| Field | Data Type | Constraints | Description |
+|---|---|---|---|
+| allocation_id | TEXT | PRIMARY KEY | Unique allocation identifier (`ALLOC_<12 hex>`). |
+| tenant_id | TEXT | NOT NULL UNIQUE | Tenant assigned to the bed (prevents duplicate active allocation). |
+| bed_id | TEXT | NOT NULL UNIQUE | Reserved bed (prevents double booking). |
+| property_id | TEXT | NOT NULL | Property shared by the tenant and bed. |
+| monthly_rent | TEXT | Optional | Bed monthly rent at allocation time. |
+| allocated_at | TEXT | NOT NULL | UTC ISO-8601 timestamp of allocation. |
+| status | TEXT | NOT NULL | Allocation state (`ALLOCATED`). |
 
 ## 4. Entity Relationships
 

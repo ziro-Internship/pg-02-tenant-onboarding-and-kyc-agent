@@ -48,6 +48,11 @@ def model():
             {"table": "tenants", "query": "Ravi"},
         ),
         (
+            "allocate bed TEN900 BED003",
+            "allocate_bed",
+            {"tenant_id": "TEN900", "bed_id": "BED003"},
+        ),
+        (
             "request documents TEN001",
             "request_documents",
             {"tenant_id": "TEN001"},
@@ -160,6 +165,8 @@ def test_normalizes_onboarding_status(model):
         "send onboarding update TEN001",
         "generate agreement",
         "search records tenants",
+        "allocate bed",
+        "allocate bed TEN900",
     ],
 )
 def test_incomplete_commands_do_not_call_tools(

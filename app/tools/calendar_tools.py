@@ -77,7 +77,8 @@ def _check_eligibility(tenant_id: str) -> dict:
 
         checks = {
             "kyc_approved": (
-                tenant["onboarding_status"] == "KYC_APPROVED"
+                tenant["onboarding_status"]
+                in {"KYC_APPROVED", "BED_ALLOCATED"}
             ),
             "warden_approved": (
                 len(reviews) == 1

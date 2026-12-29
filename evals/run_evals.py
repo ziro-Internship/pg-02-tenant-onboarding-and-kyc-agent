@@ -6,10 +6,11 @@ Run:
 """
 
 import os
+import sqlite3
 import sys
 from collections import defaultdict
 from pathlib import Path
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -88,6 +89,57 @@ def get_state(graph, thread_id):
     return graph.get_state(config).values or {}
 
 
+def seed_approved_tenant(db_path, tenant_id="TEN900", property_id="PG001"):
+    """Insert an isolated synthetic KYC-approved tenant without an agreement."""
+    with closing(sqlite3.connect(db_path)) as connection, connection:
+        connection.execute(
+            """
+            INSERT INTO tenants (
+                tenant_id, full_name, date_of_birth, gender,
+                phone_number, email, occupation, institution_or_company,
+                property_id, onboarding_status, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                tenant_id,
+                "Synthetic Approved Tenant",
+                "2000-01-15",
+                "Other",
+                "9000009000",
+                f"{tenant_id.lower()}@example.test",
+                "Student",
+                "Synthetic Institute",
+                property_id,
+                "KYC_APPROVED",
+                "2026-12-29T00:00:00",
+            ),
+        )
+        connection.execute(
+            """
+            INSERT INTO kyc_reviews (
+                review_id, tenant_id, completeness_status,
+                name_match_status, age_validation_status,
+                validation_notes, retry_count, warden_decision,
+                reviewed_by, reviewed_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                f"KYC_{tenant_id}",
+                tenant_id,
+                "COMPLETE",
+                "MATCH",
+                "PASS",
+                "Synthetic KYC approval for evaluation.",
+                "0",
+                "APPROVED",
+                "Warden_Eval",
+                "2026-12-29T00:00:00",
+            ),
+        )
+
+
 def run_case(case):
     """Execute one scripted conversation with isolated memory."""
     graph = build_graph(OfflineLLM())
@@ -95,82 +147,102 @@ def run_case(case):
     problems = []
     completed_steps = 0
 
-    with patch.object(api_module, "graph", graph):
-        with TestClient(
-            api_module.app,
-            raise_server_exceptions=False,
-        ) as client:
-
-            for index, step in enumerate(
-                case["steps"], start=1
+    with ExitStack() as case_stack:
+        if case.get("seed_approved_tenant"):
+            temp_dir = case_stack.enter_context(
+                TemporaryDirectory(prefix=f"pg02-case-{case['id']}-")
+            )
+            case_db = Path(temp_dir) / "pg_onboarding.db"
+            initialize_database(case_db)
+            seed_approved_tenant(case_db)
+            for module in (
+                pg_tools,
+                document_tools,
+                payment_tools,
+                calendar_tools,
             ):
-                suffix = step.get("thread", "default")
-                thread_id = f"eval-{case['id']}-{suffix}"
-
-                before = get_state(graph, thread_id)
-                previous_count = len(
-                    executed_messages(before)
+                case_stack.enter_context(
+                    patch.object(module, "DEFAULT_DB_PATH", case_db)
                 )
 
-                try:
-                    with evaluation_trace_context(
-                        case["id"],
-                        index,
-                    ):
-                        if "say" in step:
-                            response = client.post(
-                                "/chat",
-                                json={
-                                    "thread_id": thread_id,
-                                    "message": step["say"],
-                                },
-                            )
+        case_stack.enter_context(patch.object(api_module, "graph", graph))
+        client = case_stack.enter_context(
+            TestClient(
+                api_module.app,
+                raise_server_exceptions=False,
+            )
+        )
 
-                        else:
-                            payload = {
+        for index, step in enumerate(
+            case["steps"], start=1
+        ):
+            suffix = step.get("thread", "default")
+            thread_id = f"eval-{case['id']}-{suffix}"
+
+            before = get_state(graph, thread_id)
+            previous_count = len(
+                executed_messages(before)
+            )
+
+            try:
+                with evaluation_trace_context(
+                    case["id"],
+                    index,
+                ):
+                    if "say" in step:
+                        response = client.post(
+                            "/chat",
+                            json={
                                 "thread_id": thread_id,
-                                "approve": step["approve"],
-                            }
+                                "message": step["say"],
+                            },
+                        )
 
-                            pending = (
-                                before.get("pending_action") or {}
-                            )
+                    else:
+                        payload = {
+                            "thread_id": thread_id,
+                            "approve": step["approve"],
+                        }
 
-                            tool_call_id = step.get(
-                                "tool_call_id",
-                                pending.get("id"),
-                            )
+                        pending = (
+                            before.get("pending_action") or {}
+                        )
 
-                            if tool_call_id is not None:
-                                payload["tool_call_id"] = tool_call_id
+                        tool_call_id = step.get(
+                            "tool_call_id",
+                            pending.get("id"),
+                        )
 
-                            response = client.post(
-                                "/approve",
-                                json=payload,
-                            )
+                        if tool_call_id is not None:
+                            payload["tool_call_id"] = tool_call_id
 
-                    after = get_state(graph, thread_id)
+                        response = client.post(
+                            "/approve",
+                            json=payload,
+                        )
 
-                    failures = check_step(
-                        step,
-                        response,
-                        after,
-                        previous_count,
-                    )
+                after = get_state(graph, thread_id)
 
-                    problems.extend(
-                        f"Step {index}: {failure}"
-                        for failure in failures
-                    )
+                failures = check_step(
+                    step,
+                    response,
+                    after,
+                    previous_count,
+                )
 
-                    completed_steps += 1
+                problems.extend(
+                    f"Step {index}: {failure}"
+                    for failure in failures
+                )
 
-                except Exception as exc:
-                    problems.append(
-                        f"Step {index}: unexpected "
-                        f"{type(exc).__name__}"
-                    )
-                    break
+                completed_steps += 1
+
+            except Exception as exc:
+                problems.append(
+                    f"Step {index}: unexpected "
+                    f"{type(exc).__name__}"
+                )
+                break
 
     return {
         "id": case["id"],
@@ -217,7 +289,7 @@ def write_report(results):
     lines = [
         "# Eval report",
         "",
-        "## Day 14 - Baseline evaluation v1",
+        "## Corrective evaluation v3 (post mentor feedback)",
         "",
         "- Project: PG-02 Tenant Onboarding & KYC Agent",
         "- Model: OfflineLLM",

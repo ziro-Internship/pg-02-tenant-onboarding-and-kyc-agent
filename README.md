@@ -274,6 +274,7 @@ Open http://127.0.0.1:8000/ in your browser.
 - find tenant TEN002
 - check payment PAY001
 - send TestUser: Synthetic message
+- allocate bed TEN900 BED003
 - collect token advance TEN002 2000
 
 ### Channel architecture
@@ -312,3 +313,54 @@ Do not enter real tenant identity documents or payment credentials.
 Run:
 
     python -m pytest tests/test_web_channel.py -v
+
+## Real Synthetic Agent Conversation Example
+
+The following end-to-end transcript was captured directly from the FastAPI `/chat` and `/approve` endpoints running `OfflineLLM` against an isolated temporary SQLite database initialized from the synthetic CSV fixtures plus a synthetic tenant `TEN900` (`PG001`). No real tenant data or shared database was modified.
+
+1. **Tenant lookup** — `POST /chat`: `find tenant TEN900`
+   - Tool executed: `lookup_tenant`
+   - Result: `onboarding_status: "KYC_PENDING"`, `property_id: "PG001"`
+2. **Automated KYC validation** — `POST /chat`: `validate KYC TEN900`
+   - Tool executed: `validate_kyc_fields`
+   - Result: `validation_status: "PASSED"`, all 7 checks `true`, `requires_warden_approval: true`, `kyc_approved: false`
+   - Next action: `"Obtain human warden approval before proceeding."`
+3. **Warden KYC approval persisted** (out-of-band human action in synthetic DB)
+   - Updated: `kyc_reviews.warden_decision = 'APPROVED'` (`reviewed_by = 'Warden_001'`), `tenants.onboarding_status = 'KYC_APPROVED'`
+4. **Vacant bed lookup** — `POST /chat`: `find bed BED003`
+   - Tool executed: `lookup_bed`
+   - Result: `bed_id: "BED003"`, `property_id: "PG001"`, `room_number: "102"`, `bed_number: "A"`, `monthly_rent: "6500"`, `status: "VACANT"`
+5. **Bed allocation requested (pauses for human approval)** — `POST /chat`: `allocate bed TEN900 BED003`
+   - HTTP `200`, `tools_used: []`, `status: "approval_required"`, `intent: "bed_allocation"`, `requires_approval: true`
+   - `pending_action`: `{"name": "allocate_bed", "args": {"tenant_id": "TEN900", "bed_id": "BED003"}, "id": "call_3196e5b9", "type": "tool_call"}`
+6. **Human approves allocation** — `POST /approve`: `{"thread_id": "demo-onboarding-ten900", "approve": true, "tool_call_id": "call_3196e5b9"}`
+   - HTTP `200`, `pending_action: null`, `status: "completed"`, `tools_used: ["allocate_bed"]`
+   - Result payload:
+
+```json
+{
+  "allocation_id": "ALLOC_F916D8E18545",
+  "tenant_id": "TEN900",
+  "bed_id": "BED003",
+  "property_id": "PG001",
+  "room_number": "102",
+  "bed_number": "A",
+  "monthly_rent": "6500",
+  "allocation_status": "ALLOCATED",
+  "bed_status": "OCCUPIED",
+  "onboarding_status": "BED_ALLOCATED",
+  "allocated_at": "2026-12-29T08:11:18+00:00",
+  "event_id": "EVT_12AAC1660DFB",
+  "persisted": true,
+  "message": "Bed BED003 allocated to tenant TEN900 and final tenant record saved."
+}
+```
+
+   - Next action: `"Prepare the rental agreement draft and obtain PG-owner approval."`
+7. **Post-allocation persistence verified** — `find tenant TEN900` and `find bed BED003`
+   - `tenants.onboarding_status`: `"BED_ALLOCATED"`
+   - `beds.status`: `"OCCUPIED"`
+   - `bed_allocations` row: `('ALLOC_F916D8E18545', 'TEN900', 'BED003', 'PG001', '6500', '2026-12-29T08:11:18+00:00', 'ALLOCATED')`
+   - `onboarding_events` row: `('EVT_12AAC1660DFB', 'TEN900', 'BED_ALLOCATED', 'Bed BED003 allocated to tenant TEN900.', 'AGENT')`
+
+See [MENTOR_FIX_REPORT.md](MENTOR_FIX_REPORT.md) and [EVALS.md](EVALS.md) for the full corrective implementation details, exact verification results, and historical vs. current test counts.
