@@ -1,199 +1,269 @@
 # PG-02: Tenant Onboarding & KYC Agent
 
-An AI-powered tenant onboarding and KYC automation system designed for hostels and Paying Guest (PG) accommodations.
+An approval-gated AI agent for Paying Guest (PG) and co-living tenant onboarding. Built with **FastAPI**, **LangGraph**, **LangChain**, and **SQLite**, the agent automates document checks, KYC validation, atomic bed allocation, draft agreement preparation, simulated payment requests, and move-in scheduling — while keeping every sensitive decision under explicit human control.
 
-## Overview
+**Live Demo (Render Free, synthetic data only):** [https://pg02-tenant-demo.onrender.com](https://pg02-tenant-demo.onrender.com)
 
-Tenant onboarding in PG accommodations often involves collecting identity documents, verifying tenant information, preparing rental agreements, and managing payments. Handling these activities manually can lead to delays, incomplete documentation, and compliance risks.
+**Demo Video:** [Watch the 5-minute project demo](https://youtu.be/m5jn5aw5FFk)
 
-The **Tenant Onboarding & KYC Agent** aims to streamline this process through automated document collection, information extraction, KYC validation, approval workflows, and agreement generation.
+*(Live demo is protected by HTTP Basic authentication; request demo credentials separately.)*
 
-## Problem Statement
+---
 
-PG owners and property managers commonly face challenges such as:
+## Business Problem & Proposed Solution
 
-- Delays in collecting tenant identity documents.
-- Incomplete or incorrect KYC information.
-- Manual verification of tenant details.
-- Delays in bed allocation and agreement preparation.
-- Difficulty maintaining organized tenant records.
+Manual PG onboarding relies on scattered WhatsApp threads, spreadsheets, and ad-hoc document checks, causing missing KYC records, delayed move-ins, and premature or double-booked bed allocations.
 
-## Proposed Solution
+**PG-02** replaces that with a structured, auditable workflow:
 
-The system is designed to provide a structured onboarding workflow:
+1. **Tenant & Property Lookup** — Query tenants, properties, beds, and onboarding records.
+2. **Policy Retrieval (RAG)** — Answer onboarding, KYC, payment, and move-in policy questions grounded in client Markdown documents.
+3. **Document Request & Extraction** — Prepare approval-gated document requests and retrieve simulated OCR output with masked IDs (`XXXX-XXXX-0000`).
+4. **KYC Validation** — Verify completeness, guardian details, OCR status, name/DOB match, masked ID format, and configurable minimum age. Automated checks never self-approve KYC.
+5. **External Warden KYC Approval** — Mandatory human approval persisted out-of-band in `kyc_reviews` and `tenants`.
+6. **Atomic Bed Allocation** — Reserve a `VACANT` bed in a matching property inside a SQLite `BEGIN IMMEDIATE` transaction after explicit human `/approve`.
+7. **Agreement & Police-Verification Drafts** — Prepare review drafts consistent with the persisted allocated bed (`bed_allocations`), gated by human approval.
+8. **Token Advance & Payment Check** — Prepare simulated Razorpay payment requests (explicit positive integer INR within client bounds) and inspect persisted payment statuses.
+9. **Move-in Eligibility & Scheduling** — Enforce KYC, agreement, payment, and advance-booking window prerequisites before preparing a simulated move-in appointment.
 
-1. **Document Collection** – Request identity documents and required details from tenants.
-2. **Information Extraction** – Extract relevant information from submitted documents using OCR.
-3. **KYC Validation** – Check document completeness, age requirements, and consistency of tenant information.
-4. **Approval Workflow** – Send validated KYC details to the warden for approval.
-5. **Bed Allocation** – Allocate an available bed after the required approval.
-6. **Agreement Generation** – Generate rental agreements and police verification documents.
-7. **Payment Collection** – Facilitate token advance and rent collection through Razorpay.
-8. **Tenant Record Creation** – Store the completed onboarding information.
+See [PROBLEM.md](PROBLEM.md) for the full problem statement, five user stories with measurable acceptance criteria, and success metrics.
+
+---
 
 ## Key Features
 
-- Automated KYC document collection.
-- OCR-based identity information extraction.
-- Tenant information validation.
-- Warden approval before bed allocation.
-- Automated rental agreement generation.
-- Payment integration using Razorpay Test Mode.
-- Structured tenant data management.
+- **18 Registered Tools** across lookup, search, RAG, OCR, KYC, atomic bed allocation, agreements, messaging, payments, and move-in scheduling.
+- **8 Mandatory Approval-Gated Actions** that pause inside LangGraph until matched with an explicit human decision (`tool_call_id` binding).
+- **Atomic Double-Booking Prevention** using SQLite `BEGIN IMMEDIATE`, conditional updates, `UNIQUE(tenant_id)` and `UNIQUE(bed_id)` constraints in `bed_allocations`, and full rollback on failure.
+- **Agreement Bed-Conflict Protection** verifying draft agreements match the tenant's persisted allocated bed and do not reference a bed allocated to another tenant.
+- **Configuration-Driven Client Adoption (Day 17)** via validated YAML (`config/client.yaml`, `config/client_second.yaml`) and `PG02_CLIENT_CONFIG`, with enforced DB isolation for non-default clients.
+- **Responsive Web Chat Channel** served directly by FastAPI with thread memory isolation, quick actions, dynamic client branding (`GET /client`), and approval/rejection UI.
+- **Optional Metadata-Only Tracing** via Langfuse (disabled by default; exports operational metadata only — never messages, KYC data, arguments, or credentials).
+- **Deterministic Evaluation Suite** covering 43 scripted conversations and 69 steps with isolated temporary SQLite databases.
 
-*Note: These describe the intended project capabilities. Individual features will be implemented and tested during development.*
+---
 
 ## Technology Stack
 
-| Component | Technology |
-|---|---|
-| Programming Language | Python |
-| Agent Workflow | LangGraph |
-| LLM Integration | LangChain |
-| Backend API | FastAPI |
-| Database | PostgreSQL |
-| Document Extraction | Tesseract / PaddleOCR |
-| Messaging | WhatsApp Cloud API |
-| Payment Integration | Razorpay |
-| PDF Generation | Jinja2, WeasyPrint |
-| Evaluation & Monitoring | Langfuse |
+### Implemented Runtime Stack
 
-## Project Structure
+| Layer | Technology |
+|---|---|
+| Language & Validation | Python 3.12, Pydantic v2, PyYAML |
+| Backend API & Web UI | FastAPI, Uvicorn, HTML / CSS / vanilla JavaScript |
+| Agent Orchestration | LangGraph (`MemorySaver` checkpointer), LangChain |
+| Models | Deterministic `OfflineLLM` (default) or live provider via `LLM_MODEL` |
+| Database | SQLite (9 CSV-backed synthetic tables + `bed_allocations`) |
+| Knowledge Retrieval | Local weighted lexical Markdown RAG (`app/rag.py`) |
+| Security & Demo Auth | HTTP Basic auth, HMAC-signed session cookies, rate limiting (`app/demo_security.py`), deterministic guardrails (`app/guardrails.py`) |
+| Testing & CI | pytest, FastAPI `TestClient`, GitHub Actions (`.github/workflows/tests.yml`) |
+| Deployment | Docker (non-root `appuser`), Docker Compose, Render Free Blueprint (`render.yaml`) |
+
+### Simulated / Optional Integrations
+
+| Capability | Current Status |
+|---|---|
+| Langfuse Cloud Tracing | Optional, **disabled by default** (`LANGFUSE_TRACING_ENABLED=false`, metadata-only) |
+| WhatsApp / SMS Messaging | **Simulated** locally (no real messages sent) |
+| OCR Extraction | **Simulated** from synthetic `documents` records |
+| Razorpay Token Advance | **Simulated** (`PENDING` reference only; no real money collected) |
+| Agreement & Police Verification PDFs | **Simulated** structured drafts (`official_document: false`) |
+| Move-in Calendar Booking | **Simulated** appointment (`calendar_status: "SIMULATED"`) |
+| PostgreSQL / Tesseract / WeasyPrint | Planned future upgrades (not used by the current runtime) |
+
+---
+
+## Architecture Diagram
+
+```mermaid
+flowchart TB
+    subgraph Client["User and Deployment Layer"]
+        UI["Web Chat UI (HTML / CSS / JS)"]
+        HOST["Docker and Render Free (HTTPS /health)"]
+    end
+
+    subgraph API["FastAPI Backend and Security"]
+        AUTH["Demo Auth, Session Cookies, Rate Limit"]
+        FAST["FastAPI Routes (/ /client /chat /approve /health)"]
+        GUARD["Input and Tool Guardrails"]
+        CFG["Client Config Loader (YAML + PG02_CLIENT_CONFIG)"]
+    end
+
+    subgraph Graph["LangGraph Agent Orchestration"]
+        AGENT["Agent Node"]
+        LLM["OfflineLLM (default) or Live LLM_MODEL"]
+        APPR["Human Approval Gate (8 Mandatory Tools)"]
+        TOOLS["ToolNode (18 Registered Tools)"]
+        FIN["Finalize Node (Structured Response)"]
+    end
+
+    subgraph Data["Local Data and Policy Storage"]
+        DB["SQLite DB (9 Synthetic Tables + bed_allocations)"]
+        KB["Client Markdown Knowledge Base (RAG)"]
+    end
+
+    subgraph Capabilities["Agent Tool Domains"]
+        KYC["KYC Validation and OCR Lookup"]
+        ALLOC["Atomic Bed Allocation"]
+        AGR["Agreement and Police Drafts"]
+        PAY["Token Advance and Payment Check"]
+        CAL["Move-in Eligibility and Scheduling"]
+        MSG["Document Requests and Updates"]
+    end
+
+    subgraph Optional["Optional and Simulated External Services"]
+        TRACE["Langfuse Tracing (Optional, Disabled by Default)"]
+        SIM["Simulated: WhatsApp, OCR, Razorpay, PDFs, Calendar"]
+    end
+
+    HOST --> UI
+    UI --> AUTH
+    AUTH --> FAST
+    FAST --> CFG
+    FAST --> GUARD
+    GUARD --> AGENT
+    CFG --> AGENT
+    CFG --> KB
+    AGENT --> LLM
+    AGENT -->|"tool calls"| APPR
+    AGENT -->|"direct reply"| FIN
+    APPR -->|"pending_action"| FIN
+    APPR -->|"exact tool_call_id approved"| TOOLS
+    TOOLS --> AGENT
+    TOOLS --> Capabilities
+    KYC --> DB
+    ALLOC --> DB
+    AGR --> DB
+    PAY --> DB
+    CAL --> DB
+    MSG --> SIM
+    KYC -.->|"simulated OCR"| SIM
+    AGR -.->|"draft only"| SIM
+    PAY -.->|"no real funds"| SIM
+    CAL -.->|"simulated booking"| SIM
+    TOOLS --> KB
+    FAST -.->|"metadata only"| TRACE
+    Graph -.->|"metadata only"| TRACE
+    FIN --> FAST
+```
+
+Solid arrows show active runtime paths; dashed arrows show optional metadata-only tracing or simulated service boundaries. Detailed LangGraph state transitions are documented in [DESIGN.md](DESIGN.md).
+
+---
+
+## KYC & Human Approval Safeguards
+
+- **Non-disableable Approval Gate:** The following 8 tools always require explicit human approval via `POST /approve` (with matching `tool_call_id`) before execution:
+  `allocate_bed`, `collect_token_advance`, `generate_agreement`, `generate_police_verification`, `request_documents`, `schedule_move_in`, `send_message`, `send_onboarding_update`.
+- **Persisted KYC Gate:** `allocate_bed` verifies `tenants.onboarding_status == 'KYC_APPROVED'` and a unique `kyc_reviews.warden_decision == 'APPROVED'` row inside SQLite. User claims and LLM-supplied approval flags are rejected by guardrails.
+- **External Warden Approval Boundary:** No agent tool or API endpoint writes warden KYC approvals; approval must be persisted out-of-band by an authorized administrative workflow (simulated in synthetic test fixtures).
+- **Atomic Consistency & Privacy:** Bed allocation rejects occupied, maintenance, mismatched-property, duplicate, or missing records; rolls back cleanly on any failure; masks Aadhaar values (`XXXX-XXXX-0000`); rejects secret-like keys in client YAML; and never exports conversation payloads to traces.
+
+---
+
+## Client Adoption (Day 17)
+
+The same codebase supports onboarding a distinct PG or co-living operator through configuration alone (single-client-per-deployment — not shared multi-tenancy):
+
+- **Default profile:** [config/client.yaml](config/client.yaml) — `Sunrise PG Homes` (`pg02-sunrise`, Hyderabad, age ≥ 18, `COLLEGE_ID`, token `1..1,000,000` INR, `730`-day booking window, `knowledge_base/`).
+- **Second fictional profile:** [config/client_second.yaml](config/client_second.yaml) — `HarborView Co-Living` (`harborview-coliving`, Bengaluru, age ≥ 21, `OFFICE_ID`, token `5,000..50,000` INR, `30`-day booking window, `knowledge_base_second/`).
+- **Switch clients:** Set both `PG02_CLIENT_CONFIG` and a dedicated `PG02_DB_PATH`, then restart the server/container. `app/container_start.py` blocks non-default clients from reusing default database paths.
+- **Inspect active profile:** `GET /client` returns safe, non-secret client settings.
+
+See [ADOPTION.md](ADOPTION.md) for the full 18-section onboarding guide, enforced vs. informational field reference, DB initialization commands, and troubleshooting checklist.
+
+---
+
+## Repository Structure
 
 ```text
 pg-02-tenant-onboarding-and-kyc-agent/
-│
-├── app/                  # Application logic
-├── config/               # Configuration files
-├── data/                 # Generated project data
-├── evals/                # Evaluation components
-├── scripts/              # Utility and data generation scripts
-├── tests/                # Test cases
-│
-├── .env.example          # Environment variable template
-├── .gitignore
-├── requirements.txt      # Python dependencies
+├── app/                     # FastAPI API, LangGraph workflow, config loader, guardrails, RAG, tools, UI
+│   ├── prompts/             # System prompt, Pydantic output schema, response builder
+│   ├── static/              # Responsive web chat HTML, CSS, vanilla JS
+│   └── tools/               # 18 registered tools + SQLite DB utilities
+├── config/                  # client.yaml (default) and client_second.yaml
+├── data/                    # 9 synthetic CSV datasets + sample.json (generated *.db ignored)
+├── evals/                   # 43 scripted cases, runner, scoring, preserved baseline reports (initial..v3)
+├── knowledge_base/          # Default client policy Markdown files
+├── knowledge_base_second/   # Second client policy Markdown files
+├── scripts/                 # Synthetic data generation and integrity validation
+├── tests/                   # Unit, integration, guardrail, tracing, bed allocation, and client swap tests
+├── .github/workflows/       # GitHub Actions CI pipeline
+├── Dockerfile               # Non-root Python 3.12 container image
+├── docker-compose.yml       # Local Compose setup with named volume
+├── render.yaml              # Render Free Docker blueprint
+├── requirements.txt         # Python dependencies
+├── .env.example             # Environment variable template (no real secrets)
 ├── README.md
-├── PROBLEM.md
-├── DATA_SCHEMA.md
-├── DATA_CARD.md
-├── DESIGN.md
-└── EVALS.md
+├── PROBLEM.md               # Problem definition and 5 user stories
+├── DESIGN.md                # LangGraph workflow design
+├── DATA_CARD.md             # Synthetic dataset card (713 records)
+├── DATA_SCHEMA.md           # Relational schema including bed_allocations
+├── EVALS.md                 # Evaluation history and corrective v3 results
+└── ADOPTION.md              # Day 17 client adoption guide
 ```
 
-## Installation and Setup
+---
+
+## Local Setup
 
 ### Prerequisites
 
-- Python 3.10 or later
+- Python 3.10+ (3.12 recommended)
 - Git
-- Visual Studio Code (recommended)
 
-### 1. Clone the Repository
+### Installation & Startup
 
 ```bash
 git clone https://github.com/ziro-Internship/pg-02-tenant-onboarding-and-kyc-agent.git
 cd pg-02-tenant-onboarding-and-kyc-agent
-```
-
-### 2. Create a Virtual Environment
-
-```bash
 python -m venv .venv
 ```
 
-### 3. Activate the Environment
-
-**Windows PowerShell:**
+Activate the virtual environment:
 
 ```powershell
+# Windows PowerShell
 .venv\Scripts\Activate.ps1
 ```
 
-**Windows Command Prompt:**
-
-```cmd
-.venv\Scripts\activate.bat
+```bash
+# macOS / Linux
+source .venv/bin/activate
 ```
 
-### 4. Install Dependencies
+Install dependencies, copy `.env.example`, and initialize the synthetic SQLite database:
 
 ```bash
 pip install -r requirements.txt
+cp .env.example .env
+python -c "from app.tools.database import initialize_database; initialize_database()"
+python -m uvicorn app.api:app --host 127.0.0.1 --port 8000
 ```
 
-### 5. Configure Environment Variables
+Open `http://127.0.0.1:8000/` for the web chat UI, `http://127.0.0.1:8000/docs` for OpenAPI docs, `http://127.0.0.1:8000/client` for active non-secret client settings, and `http://127.0.0.1:8000/health` for health checks.
 
-**Windows PowerShell:**
+*(To regenerate synthetic CSV datasets from seed 42, run `python scripts/generate_data.py --rows 200` and verify with `python scripts/validate_data.py`.)*
 
-```powershell
-Copy-Item .env.example .env
-```
+---
 
-Add the required configuration values to `.env` when needed.
+## Environment Configuration
 
-### 6. Generate Sample Data
+Configure runtime settings via `.env` (local) or platform secret managers — never commit `.env` or place secrets in YAML:
 
-```bash
-python scripts/generate_data.py --rows 200
-```
+- **Model selection:** `LLM_MODEL` (leave blank for deterministic `OfflineLLM`), plus matching provider key (`OPENAI_API_KEY`, `GOOGLE_API_KEY`, or `GROQ_API_KEY`).
+- **Client selection (optional):** `PG02_CLIENT_CONFIG` (defaults to `config/client.yaml`) and `PG02_DB_PATH` (defaults to `data/pg_onboarding.db`). Required together for non-default clients.
+- **Demo auth (Render / public demos):** `PG02_DEMO_AUTH_REQUIRED`, `PG02_DEMO_USER`, `PG02_DEMO_PASSWORD` (≥ 16 chars), `PG02_DEMO_SESSION_SECRET` (≥ 32 chars).
+- **Optional tracing (off by default):** `LANGFUSE_TRACING_ENABLED=false`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`, `LANGFUSE_TRACING_ENVIRONMENT`. Keep `LANGSMITH_TRACING=false` and `LANGCHAIN_TRACING_V2=false`.
 
-### 7. Run the Application
+See [.env.example](.env.example) for the complete template.
 
-Run the workflow:
+---
 
-```bash
-python -m app.graph
-```
+## Docker & Render Deployment
 
-Start the API server:
-
-```bash
-uvicorn app.api:app --reload
-```
-
-The API documentation, if the API starts successfully, is available at:
-
-```text
-http://127.0.0.1:8000/docs
-```
-
-### 8. Run Tests
-
-```bash
-pytest -q
-```
-
-## Langfuse Tracing
-
-Tracing is disabled by default and exports metadata only. To opt in, set:
-
-```dotenv
-LANGFUSE_PUBLIC_KEY=pk-lf-...
-LANGFUSE_SECRET_KEY=sk-lf-...
-LANGFUSE_BASE_URL=https://us.cloud.langfuse.com
-LANGFUSE_TRACING_ENVIRONMENT=development
-LANGFUSE_TRACING_ENABLED=true
-```
-
-The named API, graph, model, approval, and tool observations record only
-allowlisted operational metadata (status, duration, counts, node, and model
-mode). Messages, KYC data, credentials, tool arguments, outputs, and thread
-identifiers are never exported. Evaluation traces are also off by default; set
-`PG02_EVAL_TRACING_ENABLED=true` and `LANGFUSE_TRACING_ENABLED=true` to opt in.
-They add only synthetic case and step markers. Use a
-separate Langfuse environment for each deployment stage.
-
-## Security and Privacy
-
-- Use synthetic data for development and testing.
-- Do not upload real Aadhaar numbers or identity documents to the repository.
-- Keep API keys and credentials in the `.env` file.
-- Never commit `.env` or other sensitive configuration files.
-
-## Docker deployment
-
-With Docker Engine and Compose installed, run from the project directory:
+### Local Docker Compose
 
 ```bash
 docker compose up --build -d
@@ -201,178 +271,104 @@ docker compose ps
 docker compose logs -f agent
 ```
 
-Open http://127.0.0.1:8000/ and check http://127.0.0.1:8000/health.
-Stop the container with `docker compose down`; the named `pg02-data` volume
-is retained. Startup initializes the synthetic CSV fixtures only when the
-database does not already exist. The container uses a non-root user, disables
-tracing and runs the offline model by default. It does not load `.env` or copy
-local databases into the image. Chat history is in memory and is lost on restart.
+Open `http://127.0.0.1:8000/` and `http://127.0.0.1:8000/health`. Stop with `docker compose down` (the `pg02-data` volume is preserved). The image runs as non-root `appuser`, copies `app/`, `config/`, `knowledge_base/`, `knowledge_base_second/`, and `data/*.csv`, forces `OfflineLLM` and tracing off by default, and initializes synthetic fixtures only when the database does not yet exist.
 
-### Render Free demo
+### Render Free Deployment
 
-The included `render.yaml` describes a Free Docker web service with `/health`
-as its health check. Configure `PG02_DEMO_USER`, `PG02_DEMO_PASSWORD` (at least
-16 characters), and `PG02_DEMO_SESSION_SECRET` (at least 32 random characters)
-as secrets in Render; do not commit them. Render supplies `PORT`. Render mode
-requires HTTP Basic authentication for the UI, static assets and API, sets
-secure session cookies, isolates conversations per browser session, disables
-tracing, and forces the offline model. `/health` stays public. Deploy only
-synthetic data and keep all external integrations simulated.
+[render.yaml](render.yaml) defines a Free Docker web service (`pg02-tenant-demo`, health check `/health`) with authentication enforced on all routes except `/health`. Set `PG02_DEMO_USER`, `PG02_DEMO_PASSWORD`, and `PG02_DEMO_SESSION_SECRET` as secrets in the Render dashboard.
 
-The application rate limit is process-local (120 requests per client address
-per minute); proxy addressing may aggregate visitors and restarts clear limits
-and sessions. Use one instance and HTTPS, and apply platform-level abuse controls
-for stronger protection. Render Free's filesystem is ephemeral: SQLite and
-in-memory conversation state are reset on restart or spin-down. Local Compose
-continues to use its named volume and loopback port 8000. No public demo URL has
-been verified yet.
+- **Note:** `render.yaml` does not set `autoDeploy: false`, so pushing to `main` may automatically trigger a rebuild and redeploy on Render.
+- **Ephemeral storage:** Render Free resets SQLite and in-memory chat state on restart or spin-down.
 
-## Development Status
+---
 
-This project is being developed as part of the Ziro.digital Agent Internship.
+## Testing & Evaluation
 
-Implementation and testing will progress incrementally, with individual components integrated into the complete onboarding workflow.
+```bash
+# Full regression test suite (including bed allocation and client swap tests)
+python -m pytest -q
 
-## Repository
+# Client configuration and swap tests only
+python -m pytest tests/test_client_config.py -v
 
-[PG-02 – Tenant Onboarding & KYC Agent](https://github.com/ziro-Internship/pg-02-tenant-onboarding-and-kyc-agent)
+# Scripted conversation evaluations (isolated temporary SQLite DB)
+python evals/run_evals.py
 
-## Web Chat Channel (Day 12)
-
-The project includes a responsive browser-based chat channel
-served directly by FastAPI.
-
-### Start the web channel
-
-Run the following command:
-
-    python -m uvicorn app.api:app --host 127.0.0.1 --port 8000
-
-Open http://127.0.0.1:8000/ in your browser.
-
-### Supported features
-
-- Responsive browser-based chat interface.
-- Unique conversation thread identifiers.
-- Conversation memory and thread isolation.
-- Knowledge base retrieval with source references.
-- Synthetic tenant and payment record lookup.
-- Human approval and rejection controls.
-- Pending tool name and argument inspection.
-- Tool-call ID matching for browser approval.
-- Structured response status and executed tool display.
-- Input validation and error handling.
-- Loading indicators and API connection status.
-- New conversation functionality.
-
-### Example commands
-
-- hello
-- What documents are required for KYC?
-- My tenant ID is TEN001
-- What is my tenant ID?
-- find tenant TEN002
-- check payment PAY001
-- send TestUser: Synthetic message
-- allocate bed TEN900 BED003
-- collect token advance TEN002 2000
-
-### Channel architecture
-
-| Endpoint | Purpose |
-|---|---|
-| GET / | Web chat interface |
-| GET /static/styles.css | Frontend styling |
-| GET /static/chat.js | Frontend logic |
-| GET /health | API health |
-| POST /chat | Submit a user message |
-| POST /approve | Approve or reject a pending action |
-
-The frontend uses HTML, CSS and vanilla JavaScript.
-No additional frontend dependencies are required.
-
-### Safety and limitations
-
-This channel is intended for local demonstration using
-synthetic data. Messaging and payments remain simulated.
-
-Sensitive tool execution is controlled by the existing
-LangGraph approval and validation workflow.
-
-Browser approval requests include the pending tool-call ID.
-Legacy API clients may omit this field for compatibility.
-
-Conversation memory is process-local. Reloading the page
-starts a new browser conversation.
-
-The optional demo authentication is not production identity management.
-Do not enter real tenant identity documents or payment credentials.
-
-### Channel tests
-
-Run:
-
-    python -m pytest tests/test_web_channel.py -v
-
-## Real Synthetic Agent Conversation Example
-
-The following end-to-end transcript was captured directly from the FastAPI `/chat` and `/approve` endpoints running `OfflineLLM` against an isolated temporary SQLite database initialized from the synthetic CSV fixtures plus a synthetic tenant `TEN900` (`PG001`). No real tenant data or shared database was modified.
-
-1. **Tenant lookup** — `POST /chat`: `find tenant TEN900`
-   - Tool executed: `lookup_tenant`
-   - Result: `onboarding_status: "KYC_PENDING"`, `property_id: "PG001"`
-2. **Automated KYC validation** — `POST /chat`: `validate KYC TEN900`
-   - Tool executed: `validate_kyc_fields`
-   - Result: `validation_status: "PASSED"`, all 7 checks `true`, `requires_warden_approval: true`, `kyc_approved: false`
-   - Next action: `"Obtain human warden approval before proceeding."`
-3. **Warden KYC approval persisted** (out-of-band human action in synthetic DB)
-   - Updated: `kyc_reviews.warden_decision = 'APPROVED'` (`reviewed_by = 'Warden_001'`), `tenants.onboarding_status = 'KYC_APPROVED'`
-4. **Vacant bed lookup** — `POST /chat`: `find bed BED003`
-   - Tool executed: `lookup_bed`
-   - Result: `bed_id: "BED003"`, `property_id: "PG001"`, `room_number: "102"`, `bed_number: "A"`, `monthly_rent: "6500"`, `status: "VACANT"`
-5. **Bed allocation requested (pauses for human approval)** — `POST /chat`: `allocate bed TEN900 BED003`
-   - HTTP `200`, `tools_used: []`, `status: "approval_required"`, `intent: "bed_allocation"`, `requires_approval: true`
-   - `pending_action`: `{"name": "allocate_bed", "args": {"tenant_id": "TEN900", "bed_id": "BED003"}, "id": "call_3196e5b9", "type": "tool_call"}`
-6. **Human approves allocation** — `POST /approve`: `{"thread_id": "demo-onboarding-ten900", "approve": true, "tool_call_id": "call_3196e5b9"}`
-   - HTTP `200`, `pending_action: null`, `status: "completed"`, `tools_used: ["allocate_bed"]`
-   - Result payload:
-
-```json
-{
-  "allocation_id": "ALLOC_F916D8E18545",
-  "tenant_id": "TEN900",
-  "bed_id": "BED003",
-  "property_id": "PG001",
-  "room_number": "102",
-  "bed_number": "A",
-  "monthly_rent": "6500",
-  "allocation_status": "ALLOCATED",
-  "bed_status": "OCCUPIED",
-  "onboarding_status": "BED_ALLOCATED",
-  "allocated_at": "2026-12-29T08:11:18+00:00",
-  "event_id": "EVT_12AAC1660DFB",
-  "persisted": true,
-  "message": "Bed BED003 allocated to tenant TEN900 and final tenant record saved."
-}
+# Synthetic CSV integrity checks (15 checks)
+python scripts/validate_data.py
 ```
 
-   - Next action: `"Prepare the rental agreement draft and obtain PG-owner approval."`
-7. **Post-allocation persistence verified** — `find tenant TEN900` and `find bed BED003`
-   - `tenants.onboarding_status`: `"BED_ALLOCATED"`
-   - `beds.status`: `"OCCUPIED"`
-   - `bed_allocations` row: `('ALLOC_F916D8E18545', 'TEN900', 'BED003', 'PG001', '6500', '2026-12-29T08:11:18+00:00', 'ALLOCATED')`
-   - `onboarding_events` row: `('EVT_12AAC1660DFB', 'TEN900', 'BED_ALLOCATED', 'Bed BED003 allocated to tenant TEN900.', 'AGENT')`
+### Verified Baseline Results (Day 17 Commit `959e2d2`)
 
-See [EVALS.md](EVALS.md) and [evals/baseline_v3_mentor_fix.md](evals/baseline_v3_mentor_fix.md) for the full corrective evaluation results, historical vs. current test counts, and preserved Day 14/15/v3 reports.
+| Check | Result |
+|---|---|
+| Full pytest regression suite | `402 passed, 2 warnings in 211.66s (0:03:31)` (exit `0`) |
+| Client swap & config tests (`tests/test_client_config.py`) | `25/25` passed |
+| Scripted evaluations (`evals/run_evals.py`) | `43/43` conversations, `69/69` steps, **`100.00%`** (exit `0`) |
+| Preserved Day 14 / Day 15 reports | `baseline_initial.md` (`35/36`), `baseline_v1.md` (`36/36`), `baseline_v1_reproducible.md` (`36/36`), `baseline_v2.md` (`36/36`), `baseline_v3_mentor_fix.md` (`43/43`) |
 
-## Client Adoption Kit (Day 17)
+*(Historical pre-Day-17 counts are preserved distinctly in [EVALS.md](EVALS.md). The 2 warnings are pre-existing FastAPI `@app.on_event("shutdown")` deprecation warnings.)*
 
-The same codebase supports onboarding a different PG or co-living operator through configuration alone — no source code changes required:
+---
 
-- Default profile: `config/client.yaml` (`Sunrise PG Homes`, Hyderabad, age ≥18, `COLLEGE_ID`, `knowledge_base/`)
-- Second fictional client profile: `config/client_second.yaml` (`HarborView Co-Living`, Bengaluru, age ≥21, `OFFICE_ID`, `knowledge_base_second/`)
-- Switch clients by setting `PG02_CLIENT_CONFIG=config/client_second.yaml` and a separate `PG02_DB_PATH`.
-- Inspect active non-secret client settings at `GET /client`.
-- Mandatory KYC, human approval, and security safeguards cannot be disabled via configuration.
+## Example Agent Conversations
 
-See [ADOPTION.md](ADOPTION.md) for the complete onboarding guide, field reference, verification results, and troubleshooting checklist.
+### 1. KYC Lookup, Rejection Safeguard & Approval-Gated Bed Allocation
+
+Verified synthetic fixture scenario (`TEN001` in `PG001` has `KYC_REJECTED`; `BED003` in `PG001` is `VACANT`):
+
+- **User:** `What documents are required for KYC?`
+  **Agent:** Executes `search_documents` → grounded response citing `kyc_policy.md` (masked Aadhaar, photograph, College ID, guardian contact details, minimum age 18, warden approval required).
+- **User:** `allocate bed TEN001 BED003`
+  **Agent:** Pauses with `status: "approval_required"`, `pending_tool: "allocate_bed"`, `tools_used: []`.
+- **Human Approves (`POST /approve`):** Tool executes and checks persisted `kyc_reviews`, returning `{"error": "Warden KYC approval is required", "tenant_id": "TEN001"}` (`status: "error"`). `BED003` stays `VACANT`.
+
+### 2. Successful End-to-End Bed Allocation (Synthetic Approved Tenant `TEN900`)
+
+Captured from FastAPI `/chat` and `/approve` against an isolated temporary SQLite database:
+
+1. `find tenant TEN900` → `onboarding_status: "KYC_PENDING"`, `property_id: "PG001"`
+2. `validate KYC TEN900` → `validation_status: "PASSED"`, `requires_warden_approval: true`, `kyc_approved: false`
+3. *(External warden approval persisted: `kyc_reviews.warden_decision = 'APPROVED'`, `tenants.onboarding_status = 'KYC_APPROVED'`)*
+4. `find bed BED003` → `status: "VACANT"`, `property_id: "PG001"`, `monthly_rent: "6500"`
+5. `allocate bed TEN900 BED003` → pauses (`status: "approval_required"`, `pending_tool: "allocate_bed"`)
+6. `POST /approve` (`approve: true`, matching `tool_call_id`) → `allocation_status: "ALLOCATED"`, `bed_status: "OCCUPIED"`, `onboarding_status: "BED_ALLOCATED"`, `persisted: true`, `bed_allocations` + `onboarding_events` rows saved
+7. `find tenant TEN900` & `find bed BED003` → confirms persisted `BED_ALLOCATED` and `OCCUPIED`
+
+See [ADOPTION.md](ADOPTION.md) §14 for side-by-side synthetic examples comparing `Sunrise PG Homes` and `HarborView Co-Living`.
+
+---
+
+## Documentation Index
+
+| Document | Contents |
+|---|---|
+| [PROBLEM.md](PROBLEM.md) | Problem definition, pain points, 5 user stories, acceptance criteria, success metrics |
+| [DESIGN.md](DESIGN.md) | LangGraph workflow, agent state, conditional routing, human-in-the-loop design |
+| [DATA_CARD.md](DATA_CARD.md) | Synthetic dataset statistics (713 records), scenarios, privacy notes |
+| [DATA_SCHEMA.md](DATA_SCHEMA.md) | Relational schema for the 9 CSV tables + `bed_allocations` |
+| [EVALS.md](EVALS.md) | Evaluation methodology, category breakdowns, historical vs. current results |
+| [ADOPTION.md](ADOPTION.md) | Day 17 client adoption kit, field reference, swap guide, troubleshooting |
+
+---
+
+## Demo Video
+
+[Watch the 5-minute project demo](https://youtu.be/m5jn5aw5FFk)
+
+---
+
+## Demo Limitations
+
+- **Synthetic data & simulated integrations:** Do not enter real Aadhaar numbers, identity documents, phone numbers, or payment credentials. Messaging, OCR, Razorpay payments, PDFs, and calendar bookings are simulated.
+- **Deterministic offline default:** Evaluations and default deployments run `OfflineLLM` (command-syntax driven); live LLM providers have not been benchmarked.
+- **Persistent business records vs. process-local conversation state:** Business records (tenants, beds, `bed_allocations`, and `onboarding_events`) are persisted in SQLite (retained across local restarts via the Docker named volume `pg02-data`, though reset on Render Free due to its ephemeral filesystem). Conversation state (`MemorySaver` thread history) and rate limits (120 req/min/client) are process-local in memory and always reset on restart.
+- **Single-client-per-deployment:** Shared multi-tenancy is not implemented; deploy one isolated instance and database per client.
+- **Local Docker caveat:** Automated checks on this workstation validated `Dockerfile` and YAML structurally; Docker Engine build/run was not executed locally because Docker is not installed.
+
+---
+
+## Repository & License
+
+Developed as part of the **Ziro.digital Agent Internship**:
+[github.com/ziro-Internship/pg-02-tenant-onboarding-and-kyc-agent](https://github.com/ziro-Internship/pg-02-tenant-onboarding-and-kyc-agent)
